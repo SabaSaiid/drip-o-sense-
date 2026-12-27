@@ -30,31 +30,37 @@ function Start({ bed, profiles }: { bed: Bed; profiles: Profile[] }) {
 export default function BedList({ beds, profiles, selected, onSelect, demo }: {
   beds: Bed[]; profiles: Profile[]; selected: number | null; onSelect: (id: number) => void; demo: boolean;
 }) {
+  const [actionError, setActionError] = useState('');
+  const run = (fn: () => Promise<unknown>) =>
+    fn().then(() => setActionError(''), (err) => setActionError(err instanceof Error ? err.message : 'Action failed'));
   return (
     <ul className="beds">
+      {actionError && <li role="alert" className="alarm-line">{actionError}</li>}
       {beds.map((bed) => (
         <li key={bed.id} className="bed" data-tone={toneOf(bed)} aria-current={bed.id === selected}>
           <header>
             <button className="pick" onClick={() => onSelect(bed.id)}>Bed {bed.label}</button>
             <span className="soft">{bed.online ? (bed.live ? `Battery ${bed.live.battery}%` : 'Idle') : 'Offline'}</span>
           </header>
-          {bed.live && (
+          {bed.live && (bed.infusionId || bed.live.state !== 'idle') ? (
             <>
               <p className="big">{bed.live.minutesLeft != null ? `${Math.round(bed.live.minutesLeft)} min left` : 'Time unknown'}</p>
               <p className="soft">
                 {Math.round(bed.live.volumeMl)} mL, {bed.live.rateMlH != null ? `${Math.round(bed.live.rateMlH)} mL/h` : 'measuring rate'}
               </p>
             </>
+          ) : (
+            bed.online && <p className="soft">Idle</p>
           )}
           {bed.alarms.map((a) => (
             <div key={a.id} className="alarm-line">
               <span>{LABELS[a.type] ?? a.type}</span>
               {a.ackedAt ? <span className="soft">Seen</span>
-                : <Button size="sm" label="Acknowledge" isDisabled={demo} clickAction={() => api(`/alarms/${a.id}/ack`, 'POST').then(() => {})} />}
+                : <Button size="sm" label="Acknowledge" isDisabled={demo} clickAction={() => run(() => api(`/alarms/${a.id}/ack`, 'POST'))} />}
             </div>
           ))}
           {!demo && bed.id === selected && (bed.infusionId
-            ? <Button size="sm" label="End infusion" clickAction={() => api(`/infusions/${bed.infusionId}`, 'DELETE').then(() => {})} />
+            ? <Button size="sm" label="End infusion" clickAction={() => run(() => api(`/infusions/${bed.infusionId}`, 'DELETE'))} />
             : <Start bed={bed} profiles={profiles} />)}
         </li>
       ))}

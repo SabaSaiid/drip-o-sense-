@@ -62,12 +62,20 @@ if [[ ! -f "$ROOT_DIR/packages/contracts/dist/index.js" || ! -f "$ROOT_DIR/packa
   npm --workspace @drip-sense/ui run build
 fi
 
-# Optional local hub env overrides
+# Optional local hub env overrides (parse KEY=VALUE lines without executing shell code)
 if [[ -f "$ROOT_DIR/apps/hub/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$ROOT_DIR/apps/hub/.env"
-  set +a
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    if [[ "$line" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      if [[ "$val" =~ ^\"(.*)\"$ || "$val" =~ ^\'(.*)\'$ ]]; then
+        val="${BASH_REMATCH[1]}"
+      fi
+      export "$key=$val"
+    fi
+  done < "$ROOT_DIR/apps/hub/.env"
 fi
 
 PIDS=()
@@ -79,8 +87,7 @@ cleanup() {
     echo ""
     echo "Stopping Drip-Sense services..."
     for pid in "${PIDS[@]}"; do
-      pkill -TERM -P "$pid" 2>/dev/null || true
-      kill "$pid" 2>/dev/null || true
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     done
     wait "${PIDS[@]}" 2>/dev/null || true
   fi
@@ -88,6 +95,8 @@ cleanup() {
 }
 
 trap cleanup INT TERM EXIT
+
+set -m
 
 start_service() {
   local name="$1"

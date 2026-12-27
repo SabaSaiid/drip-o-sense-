@@ -1,6 +1,6 @@
 # Drip-Sense. `make help` lists targets.
 PY      ?= .venv/bin/python
-BLENDER ?= /Volumes/Aditya ssd/Applications/Blender-5.0.1.app/Contents/MacOS/Blender
+BLENDER ?= blender
 IDF_PATH ?= $(HOME)/esp/esp-idf
 
 .DEFAULT_GOAL := help
@@ -16,7 +16,7 @@ install: ## Python and Node dependencies
 	npm ci --prefix dashboard
 
 params: ## Regenerate the firmware parameter header
-	python3 tools/gen_params.py
+	$(PY) tools/gen_params.py
 
 test: params ## Firmware core, hub and dashboard tests
 	mkdir -p build
@@ -28,6 +28,7 @@ test: params ## Firmware core, hub and dashboard tests
 
 cad: ## STEP, STL and drawing (build123d)
 	$(PY) hardware/cad/model.py
+	mkdir -p dashboard/public/models
 	cp hardware/cad/out/parts/*.stl dashboard/public/models/
 
 sims: cad ## Accuracy, ward, end-to-end, circuit (ngspice) and structure (CalculiX)
@@ -50,13 +51,13 @@ firmware: params ## Build for ESP32
 qemu: params ## Boot the firmware in Espressif QEMU
 	. $(IDF_PATH)/export.sh && $(PY) sim/qemu_run.py
 
-report: ## Write docs/RESULTS.md from results/*.json
+report: sims ## Write docs/RESULTS.md from results/*.json
 	$(PY) tools/report.py
 
-deck: report ## Investor deck (.pptx)
+deck: report sims renders ## Investor deck (.pptx)
 	$(PY) tools/deck.py
 
-video: ## Captioned demo video (needs frames from `make renders`)
+video: renders ## Captioned demo video (needs frames from `make renders`)
 	$(PY) tools/video.py
 
 demo: dashboard ## Serve the web app; open http://localhost:4173/?demo

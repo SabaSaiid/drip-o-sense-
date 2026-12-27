@@ -9,8 +9,8 @@ from pptx.util import Inches, Pt
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "docs/assets"
-ward = json.loads((ROOT / "results/ward.json").read_text())
-acc = json.loads((ROOT / "results/accuracy.json").read_text())
+ward = json.loads((ROOT / "results/ward.json").read_text(encoding="utf-8"))
+acc = json.loads((ROOT / "results/accuracy.json").read_text(encoding="utf-8"))
 INK, SOFT = RGBColor(0x16, 0x21, 0x2B), RGBColor(0x52, 0x61, 0x6D)
 
 deck = Presentation()

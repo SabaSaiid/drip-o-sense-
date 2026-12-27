@@ -11,24 +11,52 @@ export interface WardFloorplanProps {
 
 export function WardFloorplan({ beds, onSelect, onMove }: WardFloorplanProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragStartRef = useRef<{ bedId: number; x: number; y: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [localPos, setLocalPos] = useState<Record<number, { x: number; y: number }>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (draggingId === null || !containerRef.current) return;
+    const start = dragStartRef.current;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) {
+      start.moved = true;
+    }
     const rect = containerRef.current.getBoundingClientRect();
     const x = Math.max(4, Math.min(86, ((e.clientX - rect.left) / rect.width) * 100 - 5));
     const y = Math.max(6, Math.min(82, ((e.clientY - rect.top) / rect.height) * 100 - 6));
     setLocalPos((prev) => ({ ...prev, [draggingId]: { x, y } }));
   }
 
-  async function handlePointerUp() {
+  async function finishDrag(commit: boolean) {
     if (draggingId === null) return;
-    const bed = beds.find((b) => b.id === draggingId);
-    const pos = localPos[draggingId];
+    const bedId = draggingId;
+    const start = dragStartRef.current;
+    const bed = beds.find((b) => b.id === bedId);
+    const pos = localPos[bedId];
+    suppressClickRef.current = Boolean(start?.moved);
+    dragStartRef.current = null;
     setDraggingId(null);
-    if (bed && pos) {
-      await onMove(bed.id, Math.round(pos.x * 10) / 10, Math.round(pos.y * 10) / 10, bed.zone);
+    if (commit && start?.moved && bed && pos) {
+      setSaveError(null);
+      try {
+        await onMove(bed.id, Math.round(pos.x * 10) / 10, Math.round(pos.y * 10) / 10, bed.zone);
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : "Failed to save bed position");
+      } finally {
+        setLocalPos((prev) => {
+          const next = { ...prev };
+          delete next[bedId];
+          return next;
+        });
+      }
+    } else {
+      setLocalPos((prev) => {
+        const next = { ...prev };
+        delete next[bedId];
+        return next;
+      });
     }
   }
 
@@ -40,11 +68,16 @@ export function WardFloorplan({ beds, onSelect, onMove }: WardFloorplanProps) {
         </span>
         <span className="font-mono">Corridor / Nursing Station →</span>
       </div>
+      {saveError && (
+        <div role="alert" className="mb-2 rounded bg-[var(--ds-crit-soft)] px-3 py-1.5 text-xs text-[var(--ds-crit)]">
+          {saveError}
+        </div>
+      )}
       <div
         ref={containerRef}
         onPointerMove={handlePointerMove}
-        onPointerUp={() => void handlePointerUp()}
-        onPointerLeave={() => void handlePointerUp()}
+        onPointerUp={() => void finishDrag(true)}
+        onPointerCancel={() => void finishDrag(false)}
         className="relative h-[440px] w-full rounded-xl border border-dashed border-[var(--ds-border-strong)] bg-[var(--ds-surface-muted)]"
         style={{
           backgroundImage:
@@ -79,10 +112,16 @@ export function WardFloorplan({ beds, onSelect, onMove }: WardFloorplanProps) {
               type="button"
               onPointerDown={(e) => {
                 e.stopPropagation();
+                containerRef.current?.setPointerCapture(e.pointerId);
+                dragStartRef.current = { bedId: bed.id, x: e.clientX, y: e.clientY, moved: false };
                 setDraggingId(bed.id);
               }}
               onClick={() => {
-                if (draggingId === null) onSelect(bed.id);
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false;
+                  return;
+                }
+                onSelect(bed.id);
               }}
               style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
               className={`absolute w-32 cursor-grab touch-none rounded-lg border-2 p-2.5 text-left shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing ${ring}`}

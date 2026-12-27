@@ -103,19 +103,22 @@ describe("Drip-Sense Hub API", () => {
     });
     expect(endRes.statusCode).toBe(200);
 
-    // Simulator action triggers alarm and ack persists
+    // Simulator action on an active infusion triggers alarm and ack persists
+    const bed2 = beds.find((b: { label: string }) => b.label === "B-02");
     await app.inject({
       method: "POST",
       url: "/api/sim/action",
       headers: { cookie: nurseCookie },
-      payload: { action: "set_volume", bedId: bed9.id, volumeMl: 12 },
+      payload: { action: "set_volume", bedId: bed2.id, volumeMl: 12 },
     });
     const alarmsRes = await app.inject({
       method: "GET",
       url: "/api/alarms",
       headers: { cookie: nurseCookie },
     });
-    const openAlarm = alarmsRes.json().alarms.find((a: { ackedAt: number | null }) => a.ackedAt === null);
+    const openAlarm = alarmsRes.json().alarms.find(
+      (a: { bedId: number | null; ackedAt: number | null }) => a.bedId === bed2.id && a.ackedAt === null,
+    );
     expect(openAlarm).toBeTruthy();
 
     const ackRes = await app.inject({
@@ -125,6 +128,21 @@ describe("Drip-Sense Hub API", () => {
     });
     expect(ackRes.statusCode).toBe(200);
     expect(ackRes.json().alarm.ackedByUsername).toBe("nurse");
+
+    const badLimit = await app.inject({
+      method: "GET",
+      url: "/api/alarms?limit=abc",
+      headers: { cookie: nurseCookie },
+    });
+    expect(badLimit.statusCode).toBe(400);
+
+    const missingLayout = await app.inject({
+      method: "POST",
+      url: "/api/beds/99999/layout",
+      headers: { cookie: nurseCookie },
+      payload: { x: 10, y: 10, zone: "Ward A" },
+    });
+    expect(missingLayout.statusCode).toBe(404);
 
     // Admin audit log access
     const adminLogin = await app.inject({

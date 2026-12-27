@@ -39,8 +39,9 @@ import { WardFloorplan } from "./components/WardFloorplan.js";
 import { useUiStore } from "./store.js";
 
 function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
-  const [username, setUsername] = useState("nurse");
-  const [password, setPassword] = useState("nurse12345");
+  const isDev = import.meta.env.DEV;
+  const [username, setUsername] = useState(isDev ? "nurse" : "");
+  const [password, setPassword] = useState(isDev ? "nurse12345" : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -111,17 +112,19 @@ function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
             </button>
           </form>
 
-          <div className="mt-5 rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface-muted)] p-3 text-[11px] text-[var(--ds-text-muted)]">
-            <div className="font-semibold text-[var(--ds-text)]">Local Dev Accounts</div>
-            <div className="mt-1 flex justify-between font-mono">
-              <span>nurse / nurse12345</span>
-              <button type="button" onClick={() => { setUsername("nurse"); setPassword("nurse12345"); }} className="text-[var(--ds-accent)] hover:underline">Fill</button>
+          {isDev && (
+            <div className="mt-5 rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface-muted)] p-3 text-[11px] text-[var(--ds-text-muted)]">
+              <div className="font-semibold text-[var(--ds-text)]">Local Dev Accounts</div>
+              <div className="mt-1 flex justify-between font-mono">
+                <span>nurse / nurse12345</span>
+                <button type="button" onClick={() => { setUsername("nurse"); setPassword("nurse12345"); }} className="text-[var(--ds-accent)] hover:underline">Fill</button>
+              </div>
+              <div className="mt-0.5 flex justify-between font-mono">
+                <span>admin / admin12345</span>
+                <button type="button" onClick={() => { setUsername("admin"); setPassword("admin12345"); }} className="text-[var(--ds-accent)] hover:underline">Fill</button>
+              </div>
             </div>
-            <div className="mt-0.5 flex justify-between font-mono">
-              <span>admin / admin12345</span>
-              <button type="button" onClick={() => { setUsername("admin"); setPassword("admin12345"); }} className="text-[var(--ds-accent)] hover:underline">Fill</button>
-            </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
@@ -135,6 +138,12 @@ export function App() {
   const [sseState, setSseState] = useState<"connecting" | "live" | "reconnecting">("connecting");
   const [nowTick, setNowTick] = useState(Date.now());
   const [simSpeed, setSimSpeed] = useState(1);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const audioMutedRef = useRef(ui.audioMuted);
+
+  useEffect(() => {
+    audioMutedRef.current = ui.audioMuted;
+  }, [ui.audioMuted]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", ui.nightMode);
@@ -206,7 +215,7 @@ export function App() {
           } else if (ev.type === "alarm.updated") {
             void qc.invalidateQueries({ queryKey: ["alarms"] });
             void qc.invalidateQueries({ queryKey: ["analytics"] });
-            if (!ev.alarm.clearedAt && !ev.alarm.ackedAt && !ui.audioMuted) {
+            if (!ev.alarm.clearedAt && !ev.alarm.ackedAt && !audioMutedRef.current) {
               if (ev.alarm.severity === "critical" || ev.alarm.severity === "warning") {
                 playStationChime(ev.alarm.severity);
               }
@@ -234,7 +243,7 @@ export function App() {
       source?.close();
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [authed, qc, ui.audioMuted]);
+  }, [authed, qc]);
 
   // Sync simulator speed from hub
   useEffect(() => {
@@ -244,17 +253,19 @@ export function App() {
   // Keyboard shortcuts
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       const typing = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT";
+      const store = useUiStore.getState();
       if (e.key === "/" && !typing) {
         e.preventDefault();
         searchRef.current?.focus();
       } else if (e.key === "Escape") {
-        ui.setSelectedBedId(null);
+        store.setSelectedBedId(null);
       } else if (!typing && e.key.toLowerCase() === "d") {
-        ui.toggleNightMode();
+        store.toggleNightMode();
       } else if (!typing && e.key.toLowerCase() === "m") {
-        ui.toggleAudioMuted();
+        store.toggleAudioMuted();
       } else if (!typing && e.key.toLowerCase() === "f") {
         if (!document.fullscreenElement) void document.documentElement.requestFullscreen().catch(() => {});
         else void document.exitFullscreen().catch(() => {});
@@ -262,7 +273,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ui]);
+  }, []);
 
   const beds = bedsQuery.data?.beds ?? [];
   const simulatorEnabled = meQuery.data?.simulatorEnabled ?? false;
@@ -311,28 +322,45 @@ export function App() {
   }
 
   async function handleAck(alarmId: number) {
-    await api.ackAlarm(alarmId);
-    await qc.invalidateQueries({ queryKey: ["alarms"] });
-    await qc.invalidateQueries({ queryKey: ["beds"] });
-    await qc.invalidateQueries({ queryKey: ["analytics"] });
+    setActionError(null);
+    try {
+      await api.ackAlarm(alarmId);
+      await qc.invalidateQueries({ queryKey: ["alarms"] });
+      await qc.invalidateQueries({ queryKey: ["beds"] });
+      await qc.invalidateQueries({ queryKey: ["analytics"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to acknowledge alarm");
+    }
   }
 
   async function handleSimAction(action: SimAction) {
-    const res = await api.simAction(action);
-    if (res.speed) setSimSpeed(res.speed);
-    await qc.invalidateQueries({ queryKey: ["beds"] });
-    await qc.invalidateQueries({ queryKey: ["alarms"] });
+    setActionError(null);
+    try {
+      const res = await api.simAction(action);
+      if (res.speed) setSimSpeed(res.speed);
+      await qc.invalidateQueries({ queryKey: ["beds"] });
+      await qc.invalidateQueries({ queryKey: ["alarms"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Simulator action failed");
+    }
   }
 
   async function handleLogout() {
-    await api.logout();
-    qc.clear();
-    void qc.invalidateQueries({ queryKey: ["me"] });
+    setActionError(null);
+    try {
+      await api.logout();
+    } catch {
+      // Clear local session state even if hub logout request fails
+    } finally {
+      qc.clear();
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    }
   }
 
   const critCount = beds.filter((b) => STATE_META[b.state].tone === "critical").length;
   const warnCount = beds.filter((b) => STATE_META[b.state].tone === "warning").length;
   const offlineCount = beds.filter((b) => !b.online).length;
+  const disturbedCount = beds.filter((b) => STATE_META[b.state].tone === "disturbed").length;
 
   return (
     <div className="min-h-screen bg-[var(--ds-bg)] pb-10">
@@ -489,6 +517,12 @@ export function App() {
       )}
 
       <main className="mx-auto max-w-[1600px] px-4 pt-5">
+        {actionError && (
+          <div role="alert" className="no-print mb-4 flex items-center justify-between rounded-lg border border-[var(--ds-crit-border)]/50 bg-[var(--ds-crit-soft)] px-4 py-2 text-xs font-medium text-[var(--ds-crit)]">
+            <span>{actionError}</span>
+            <button type="button" onClick={() => setActionError(null)} className="ml-4 font-semibold underline">Dismiss</button>
+          </div>
+        )}
         {ui.activeTab === "ward" && (
           <div className="space-y-4">
             {/* Summary Strip + Filters */}
@@ -496,7 +530,7 @@ export function App() {
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {[
                   { id: "all", label: `All (${beds.length})` },
-                  { id: "attention", label: `Needs Attention (${critCount + warnCount + offlineCount})` },
+                  { id: "attention", label: `Needs Attention (${critCount + warnCount + offlineCount + disturbedCount})` },
                   { id: "critical", label: `Critical (${critCount})` },
                   { id: "offline", label: `Offline (${offlineCount})` },
                   { id: "empty", label: `Idle (${beds.filter((b) => !b.infusion).length})` },
@@ -716,6 +750,7 @@ export function App() {
 
       {selectedBed && (
         <BedDetailDrawer
+          key={selectedBed.id}
           bed={selectedBed}
           profiles={profilesQuery.data?.profiles ?? []}
           simulatorEnabled={simulatorEnabled}

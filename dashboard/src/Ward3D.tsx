@@ -1,11 +1,21 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CanvasTexture, SRGBColorSpace, type Mesh } from 'three';
 import { toneOf, type Bed } from './urgency.ts';
 
 const COLORS = { alarm: '#b3261e', offline: '#9a6200', normal: '#0f7c8c' };
-const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function useReducedMotion() {
+  const [still, setStill] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setStill(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return still;
+}
 
 // Drawn on a canvas so no font has to be fetched: the ward has no internet.
 function Label({ text }: { text: string }) {
@@ -18,11 +28,12 @@ function Label({ text }: { text: string }) {
     ctx.fillStyle = '#16212b';
     ctx.font = '600 56px system-ui, sans-serif';
     ctx.textAlign = 'center', ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 52);
+    ctx.fillText(text, 128, 52, 224);
     const texture = new CanvasTexture(canvas);
     texture.colorSpace = SRGBColorSpace;
     return texture;
   }, [text]);
+  useEffect(() => () => map.dispose(), [map]);
   return <sprite position={[-0.2, 2.8, 0]} scale={[0.8, 0.3, 1]}><spriteMaterial map={map} depthTest={false} /></sprite>;
 }
 
@@ -35,7 +46,7 @@ function Drop({ rate }: { rate: number }) {
   return <mesh ref={ref}><sphereGeometry args={[0.035, 8, 8]} /><meshStandardMaterial color={COLORS.normal} /></mesh>;
 }
 
-function Station({ bed, selected, onSelect, position }: { bed: Bed; selected: boolean; onSelect: () => void; position: [number, number, number] }) {
+function Station({ bed, selected, onSelect, position, still }: { bed: Bed; selected: boolean; onSelect: () => void; position: [number, number, number]; still: boolean }) {
   const tone = toneOf(bed);
   const color = COLORS[tone];
   const fill = bed.live && bed.nominalMl ? Math.max(0.02, Math.min(1, bed.live.volumeMl / bed.nominalMl)) : 0;
@@ -66,6 +77,7 @@ function Station({ bed, selected, onSelect, position }: { bed: Bed; selected: bo
 }
 
 export default function Ward3D({ beds, selected, onSelect }: { beds: Bed[]; selected: number | null; onSelect: (id: number) => void }) {
+  const still = useReducedMotion();
   const ordered = [...beds].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
   const cols = Math.min(5, Math.max(1, Math.ceil(ordered.length / 2)));
   return (
@@ -75,7 +87,7 @@ export default function Ward3D({ beds, selected, onSelect }: { beds: Bed[]; sele
       <directionalLight position={[4, 8, 5]} intensity={1.6} castShadow />
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow><planeGeometry args={[30, 20]} /><meshStandardMaterial color="#f4f6f7" /></mesh>
       {ordered.map((bed, i) => (
-        <Station key={bed.id} bed={bed} selected={bed.id === selected} onSelect={() => onSelect(bed.id)}
+        <Station key={bed.id} bed={bed} selected={bed.id === selected} onSelect={() => onSelect(bed.id)} still={still}
           position={[((i % cols) - (cols - 1) / 2) * 2.4, 0, Math.floor(i / cols) * 3 - 1.5]} />
       ))}
       <OrbitControls target={[0, 1, 0]} maxPolarAngle={Math.PI / 2.1} minDistance={4} maxDistance={18} />

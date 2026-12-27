@@ -90,7 +90,10 @@ export function CadViewer3D() {
             loader.load(
               part.url,
               (geom) => {
-                if (cancelled) return resolve();
+                if (cancelled) {
+                  geom.dispose();
+                  return resolve();
+                }
                 geom.computeVertexNormals();
                 const mat = new THREE.MeshStandardMaterial({
                   color: part.color,
@@ -147,6 +150,12 @@ export function CadViewer3D() {
       cancelled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
+      for (const entry of meshesRef.current) {
+        entry.mesh.geometry.dispose();
+        if (Array.isArray(entry.mesh.material)) entry.mesh.material.forEach((m) => m.dispose());
+        else entry.mesh.material.dispose();
+      }
+      meshesRef.current = [];
       controls.dispose();
       renderer.dispose();
     };

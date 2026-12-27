@@ -99,9 +99,17 @@ void init() {
     dev.scl_speed_hz = 400000;
     if (i2c_master_bus_add_device(bus, &dev, &oled) != ESP_OK) oled = nullptr;
     for (uint8_t c : {0xAE, 0x8D, 0x14, 0x20, 0x02, 0xA1, 0xC8, 0xAF}) command(c);  // SSD1306, page mode
+    uint8_t blank[129] = {0x40};
+    for (int page = 0; page < 8; ++page) {
+        command(0xB0 + page);
+        command(0x00);
+        command(0x10);
+        if (oled) i2c_master_transmit(oled, blank, sizeof blank, 50);
+    }
 }
 
 bool read_grams(float& grams) {
+    static_assert(CONFIG_DS_COUNTS_PER_GRAM != 0, "CONFIG_DS_COUNTS_PER_GRAM must be non-zero");
     if (gpio_get_level(pin(PIN_HX_DT))) return false;  // no conversion ready
     last_raw = shift_in();
     grams = static_cast<float>(last_raw - offset) / CONFIG_DS_COUNTS_PER_GRAM;
