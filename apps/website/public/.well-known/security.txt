@@ -1,0 +1,4 @@
+Contact: https://drip-sense.example/safety
+Preferred-Languages: en
+Canonical: https://drip-sense.example/.well-known/security.txt
+# Prototype concept repository — not a certified medical device.

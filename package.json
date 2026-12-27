@@ -1,0 +1,30 @@
+{
+  "name": "drip-sense-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.12.1",
+  "description": "Drip-Sense offline-first gravity IV monitor: shared contracts, deterministic simulator, hub backend, nursing station dashboard, and showcase website.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "clean": "turbo run clean && rm -rf node_modules .turbo",
+    "dev:hub": "npm --workspace @drip-sense/hub run dev",
+    "dev:dashboard": "npm --workspace @drip-sense/dashboard run dev",
+    "dev:website": "npm --workspace @drip-sense/website run dev"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}
