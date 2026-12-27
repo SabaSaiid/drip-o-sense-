@@ -1,0 +1,65 @@
+# Drip-Sense. `make help` lists targets.
+PY      ?= .venv/bin/python
+BLENDER ?= /Volumes/Aditya ssd/Applications/Blender-5.0.1.app/Contents/MacOS/Blender
+IDF_PATH ?= $(HOME)/esp/esp-idf
+
+.DEFAULT_GOAL := help
+.PHONY: help install params test sims cad renders video dashboard firmware qemu report deck demo all
+
+help: ## Show this help
+	@grep -E '^[a-z]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  %-10s %s\n", $$1, $$2}'
+
+install: ## Python and Node dependencies
+	test -d .venv || uv venv -p 3.12 .venv
+	VIRTUAL_ENV=.venv uv pip install -r requirements.txt
+	npm ci --prefix hub
+	npm ci --prefix dashboard
+
+params: ## Regenerate the firmware parameter header
+	python3 tools/gen_params.py
+
+test: params ## Firmware core, hub and dashboard tests
+	mkdir -p build
+	g++ -std=c++17 -Wall -Wextra -Werror -O2 -Ifirmware/components/core/include firmware/components/core/src/monitor.cpp firmware/test/test_monitor.cpp -o build/test_monitor
+	./build/test_monitor
+	npm test --prefix hub
+	npm run typecheck --prefix hub
+	npm test --prefix dashboard
+
+cad: ## STEP, STL and drawing (build123d)
+	$(PY) hardware/cad/model.py
+	cp hardware/cad/out/parts/*.stl dashboard/public/models/
+
+sims: cad ## Accuracy, ward, end-to-end, circuit (ngspice) and structure (CalculiX)
+	$(PY) sim/accuracy.py
+	$(PY) sim/ward.py
+	$(PY) sim/e2e.py
+	$(PY) sim/spice_run.py
+	$(PY) sim/fem/run.py
+
+renders: cad ## Blender stills, animation frames and GIF
+	"$(BLENDER)" -b --factory-startup -P blender/scene.py -- all
+	ffmpeg -v error -y -framerate 18 -i build/frames/%04d.png -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" docs/assets/turntable.gif
+
+dashboard: ## Build the 3D web app
+	npm run build --prefix dashboard
+
+firmware: params ## Build for ESP32
+	. $(IDF_PATH)/export.sh && idf.py -C firmware -B build/fw -D SDKCONFIG=$(CURDIR)/build/fw/sdkconfig build
+
+qemu: params ## Boot the firmware in Espressif QEMU
+	. $(IDF_PATH)/export.sh && $(PY) sim/qemu_run.py
+
+report: ## Write docs/RESULTS.md from results/*.json
+	$(PY) tools/report.py
+
+deck: report ## Investor deck (.pptx)
+	$(PY) tools/deck.py
+
+video: ## Captioned demo video (needs frames from `make renders`)
+	$(PY) tools/video.py
+
+demo: dashboard ## Serve the web app; open http://localhost:4173/?demo
+	npm exec --prefix dashboard -- vite preview dashboard --port 4173
+
+all: test sims dashboard renders report deck video ## Everything except the ESP32 builds

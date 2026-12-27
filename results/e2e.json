@@ -1,0 +1,15 @@
+{
+  "simulated": true,
+  "passed": true,
+  "open_alarms": {
+    "B-1": [
+      "critical_empty",
+      "nearly_empty"
+    ],
+    "B-2": [
+      "no_flow"
+    ],
+    "B-3": []
+  },
+  "alarm_events_logged": 3
+}

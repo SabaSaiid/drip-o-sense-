@@ -1,0 +1,23 @@
+{
+  "simulated": true,
+  "buzzer": {
+    "on_current_mA": 44.7,
+    "vce_sat_V": 0.08,
+    "peak_V_with_diode": 5.8,
+    "peak_V_without_diode": 225.9
+  },
+  "rail_min_V": {
+    "original: AMS1117 fed 4.6 V": 3.3,
+    "LDO from full cell 4.2 V": 3.3,
+    "LDO from nominal cell 3.7 V": 3.3,
+    "LDO from low cell 3.45 V": 3.15,
+    "LDO from empty cell 3.2 V": 2.9
+  },
+  "rail_ok": {
+    "original: AMS1117 fed 4.6 V": true,
+    "LDO from full cell 4.2 V": true,
+    "LDO from nominal cell 3.7 V": true,
+    "LDO from low cell 3.45 V": true,
+    "LDO from empty cell 3.2 V": false
+  }
+}

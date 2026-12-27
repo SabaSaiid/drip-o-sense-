@@ -20,3 +20,8 @@ coverage/
 *.log
 playwright-report/
 test-results/
+.venv/
+hardware/cad/out/
+*.blend1
+*.db-*
+results/qemu.log

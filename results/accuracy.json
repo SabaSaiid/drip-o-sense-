@@ -1,0 +1,96 @@
+{
+  "simulated": true,
+  "accuracy": [
+    {
+      "rate_ml_h": 10,
+      "volume_err_ml_max": 0.62,
+      "rate_err_pct_p95": 8.1
+    },
+    {
+      "rate_ml_h": 20,
+      "volume_err_ml_max": 0.63,
+      "rate_err_pct_p95": 4.0
+    },
+    {
+      "rate_ml_h": 50,
+      "volume_err_ml_max": 0.64,
+      "rate_err_pct_p95": 2.2
+    },
+    {
+      "rate_ml_h": 100,
+      "volume_err_ml_max": 0.66,
+      "rate_err_pct_p95": 1.1
+    },
+    {
+      "rate_ml_h": 150,
+      "volume_err_ml_max": 0.68,
+      "rate_err_pct_p95": 0.6
+    },
+    {
+      "rate_ml_h": 250,
+      "volume_err_ml_max": 0.72,
+      "rate_err_pct_p95": 0.3
+    }
+  ],
+  "empty_alarm": {
+    "runs": 100,
+    "missed": 0,
+    "max_raises_per_bag": 2,
+    "true_ml_at_alarm_min": 49.7,
+    "true_ml_at_alarm_max": 57.1
+  },
+  "blocked_line": [
+    {
+      "rate_ml_h": 20,
+      "missed": 0,
+      "delay_s_median": 365.4000000000001,
+      "delay_s_max": 372.9000000000001
+    },
+    {
+      "rate_ml_h": 50,
+      "missed": 0,
+      "delay_s_median": 170.4000000000001,
+      "delay_s_max": 177.9000000000001
+    },
+    {
+      "rate_ml_h": 100,
+      "missed": 0,
+      "delay_s_median": 129.9000000000001,
+      "delay_s_max": 132.9000000000001
+    },
+    {
+      "rate_ml_h": 250,
+      "missed": 0,
+      "delay_s_median": 119.89999999999998,
+      "delay_s_max": 120.89999999999998
+    }
+  ],
+  "false_alarms": {
+    "bed_hours": 240,
+    "onsets": {
+      "no_flow": 0,
+      "fast_flow": 0,
+      "nearly_empty": 0,
+      "sensor_fault": 0
+    },
+    "per_bed_per_day": 0.0
+  },
+  "drift_scan": [
+    {
+      "temp_c_per_h": 0,
+      "rate_err_pct_p95_at_20": 2.2
+    },
+    {
+      "temp_c_per_h": 1,
+      "rate_err_pct_p95_at_20": 3.5
+    },
+    {
+      "temp_c_per_h": 2,
+      "rate_err_pct_p95_at_20": 4.7
+    },
+    {
+      "temp_c_per_h": 4,
+      "rate_err_pct_p95_at_20": 7.2
+    }
+  ]
+}

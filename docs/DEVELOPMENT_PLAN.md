@@ -2,6 +2,10 @@
 
 One developer. Times are planning guesses; hospital and regulatory timelines are not controllable.
 
+**Progress:** the phase 1 and 2 software, CAD and simulations exist and pass in simulation. No hardware has been bought,
+built or tested, and no interviews are recorded, so no phase gate is passed. See [results](RESULTS.md) and the detailed
+[phase 4 plan](PHASE_4_PLAN.md).
+
 ## Phase 1: Foundation and proof (4 to 6 weeks)
 - **Features:** breadboard that reports volume and rate and sounds a low alarm.
 - **Tasks:** 10+ interviews; buy parts; fix the schematic; calibration; rate filter in plain C++; bench test rig.

@@ -1,0 +1,146 @@
+[
+  {
+    "name": "body",
+    "size_mm": [
+      100.0,
+      140.0,
+      33.6
+    ],
+    "volume_mm3": 67785
+  },
+  {
+    "name": "lid",
+    "size_mm": [
+      100.0,
+      140.0,
+      2.4
+    ],
+    "volume_mm3": 31153
+  },
+  {
+    "name": "spine",
+    "size_mm": [
+      51.5,
+      110.9,
+      21.0
+    ],
+    "volume_mm3": 18517
+  },
+  {
+    "name": "pole_hook",
+    "size_mm": [
+      36.0,
+      40.4,
+      10.0
+    ],
+    "volume_mm3": 5591
+  },
+  {
+    "name": "bag_hook",
+    "size_mm": [
+      25.0,
+      29.5,
+      7.0
+    ],
+    "volume_mm3": 1954
+  },
+  {
+    "name": "bag_link",
+    "size_mm": [
+      32.0,
+      32.6,
+      12.0
+    ],
+    "volume_mm3": 5238
+  },
+  {
+    "name": "load_cell",
+    "size_mm": [
+      80.0,
+      12.7,
+      12.7
+    ],
+    "volume_mm3": 10815
+  },
+  {
+    "name": "pcb",
+    "size_mm": [
+      74.0,
+      66.0,
+      1.6
+    ],
+    "volume_mm3": 7814
+  },
+  {
+    "name": "esp32",
+    "size_mm": [
+      26.0,
+      26.0,
+      3.5
+    ],
+    "volume_mm3": 2366
+  },
+  {
+    "name": "hx711",
+    "size_mm": [
+      20.0,
+      16.0,
+      3.0
+    ],
+    "volume_mm3": 960
+  },
+  {
+    "name": "battery",
+    "size_mm": [
+      20.0,
+      30.0,
+      12.0
+    ],
+    "volume_mm3": 7200
+  },
+  {
+    "name": "oled",
+    "size_mm": [
+      34.0,
+      30.0,
+      6.6
+    ],
+    "volume_mm3": 6732
+  },
+  {
+    "name": "screen",
+    "size_mm": [
+      28.0,
+      18.0,
+      0.6
+    ],
+    "volume_mm3": 302
+  },
+  {
+    "name": "buzzer",
+    "size_mm": [
+      12.0,
+      12.0,
+      4.0
+    ],
+    "volume_mm3": 452
+  },
+  {
+    "name": "led_ok",
+    "size_mm": [
+      6.0,
+      6.0,
+      3.0
+    ],
+    "volume_mm3": 85
+  },
+  {
+    "name": "led_alarm",
+    "size_mm": [
+      6.0,
+      6.0,
+      3.0
+    ],
+    "volume_mm3": 85
+  }
+]

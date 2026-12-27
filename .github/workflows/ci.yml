@@ -18,3 +18,27 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+  prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m venv .venv && .venv/bin/pip install numpy scipy matplotlib simpy
+      - run: npm ci --prefix hub && npm ci --prefix dashboard
+      - run: make test
+      - run: npm run build --prefix dashboard
+      - run: .venv/bin/python sim/accuracy.py && .venv/bin/python sim/ward.py
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.1
+          target: esp32
+          path: firmware
