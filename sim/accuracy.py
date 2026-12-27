@@ -49,18 +49,20 @@ def accuracy():
 
 def empty_alarm(runs=100):
     rng = np.random.default_rng(1)
-    missed, margins = 0, []
+    missed, margins, raises = 0, [], 0
     for seed in range(runs):
         rate = float(rng.uniform(20, 250))
         ml0 = 50 + rate * 0.25
         rows = run(trace(int((ml0 / rate) * 3600 * 1.3), ml0=ml0, ml_h=rate, seed=seed, sway_g=rng.uniform(0, 2),
                          knocks_per_h=2), rate)
+        on = (rows[:, 6].astype(int) & BITS["nearly_empty"]) > 0
+        raises = max(raises, int(on[0]) + int(np.count_nonzero(on[1:] & ~on[:-1])))
         at = first(rows, BITS["nearly_empty"])
         if at is None:
             missed += 1
         else:
             margins.append(float(rows[rows[:, 0] == at][0, 1]))
-    return {"runs": runs, "missed": missed, "true_ml_at_alarm_min": round(min(margins), 1),
+    return {"runs": runs, "missed": missed, "max_raises_per_bag": raises, "true_ml_at_alarm_min": round(min(margins), 1),
             "true_ml_at_alarm_max": round(max(margins), 1)}
 
 

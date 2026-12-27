@@ -35,6 +35,7 @@
   "empty_alarm": {
     "runs": 100,
     "missed": 0,
+    "max_raises_per_bag": 2,
     "true_ml_at_alarm_min": 49.7,
     "true_ml_at_alarm_max": 57.1
   },
