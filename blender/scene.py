@@ -171,4 +171,5 @@ def main():
             render(scene, FRAMES / f"{f:04d}.png", 960, 720)
 
 
-main()
+if __name__ == "__main__":
+    main()
