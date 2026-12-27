@@ -1,0 +1,8 @@
+numpy
+scipy
+matplotlib
+simpy
+build123d
+gmsh
+paho-mqtt
+pillow
