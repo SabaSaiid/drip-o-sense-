@@ -15,6 +15,7 @@ import {
 import { DEFAULT_WARD_PRESETS, SimulatedDripDevice } from "@drip-sense/sim-core";
 import mqtt, { type MqttClient } from "mqtt";
 import type { HubConfig } from "./config.js";
+import { purgeOldReadings } from "./db.js";
 
 interface LiveDeviceState {
   online: boolean;
@@ -54,7 +55,8 @@ export class WardRuntime {
     const now = Date.now();
     const beds = this.db
       .prepare(
-        `SELECT b.id, b.label, d.serial, i.id AS infusion_id, i.expected_ml_per_h, p.nominal_ml
+        `SELECT b.id, b.label, d.id AS device_id, d.serial, i.id AS infusion_id, i.expected_ml_per_h, p.nominal_ml,
+                COALESCE((SELECT MAX(seq) FROM alarms WHERE device_id = d.id), 0) AS max_seq
          FROM beds b
          JOIN devices d ON d.id = b.device_id
          LEFT JOIN infusions i ON i.bed_id = b.id AND i.ended_at IS NULL
@@ -64,10 +66,12 @@ export class WardRuntime {
       .all() as Array<{
       id: number;
       label: string;
+      device_id: number;
       serial: string;
       infusion_id: number | null;
       expected_ml_per_h: number | null;
       nominal_ml: number | null;
+      max_seq: number;
     }>;
 
     beds.forEach((b, idx) => {
@@ -83,6 +87,7 @@ export class WardRuntime {
           battery: preset?.battery ?? 85,
           online: preset?.online ?? true,
           activeInfusion: b.infusion_id !== null,
+          initialSeq: b.max_seq,
         },
         now,
         1000 + idx * 17,
@@ -123,10 +128,13 @@ export class WardRuntime {
     }
 
     if (!this.retentionTimer) {
-      this.retentionTimer = setInterval(() => {
-        const cutoff = Date.now() - 30 * 86_400_000;
-        this.db.prepare("DELETE FROM readings WHERE at < ?").run(cutoff);
-      }, 3_600_000);
+      const runRetention = () => {
+        purgeOldReadings(this.db);
+        this.db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+      };
+      runRetention();
+      this.retentionTimer = setInterval(runRetention, 3_600_000);
+      this.retentionTimer.unref();
     }
   }
 
@@ -149,10 +157,16 @@ export class WardRuntime {
       password: this.cfg.mqttPassword || undefined,
       reconnectPeriod: 3000,
     });
+    this.mqttClient.on("error", (err) => {
+      console.error("MQTT client error:", err.message);
+    });
     this.mqttClient.on("connect", () => {
-      this.mqttClient?.subscribe(["ds/+/state", "ds/+/alarm", "ds/+/status"]);
+      this.mqttClient?.subscribe(["ds/+/state", "ds/+/alarm", "ds/+/status"], (err) => {
+        if (err) console.error("MQTT subscribe error:", err.message);
+      });
     });
     this.mqttClient.on("message", (topic, buf) => {
+      if (buf.length > 4096) return;
       const parts = topic.split("/");
       if (parts.length !== 3 || parts[0] !== "ds") return;
       const serial = parts[1];
@@ -170,8 +184,8 @@ export class WardRuntime {
           const valid = MqttStatusPayloadSchema.safeParse(parsed);
           if (valid.success) this.handleStatusMessage(serial, valid.data.online, false);
         }
-      } catch {
-        // Ignore malformed payloads (validated per docs/API.md)
+      } catch (err) {
+        console.error("MQTT message handling error:", err instanceof Error ? err.message : err);
       }
     });
   }
@@ -219,7 +233,8 @@ export class WardRuntime {
     if (snap) this.emit({ type: "bed.updated", bed: snap });
   }
 
-  notifyInfusionEnded(bedId: number): void {
+  notifyInfusionEnded(bedId: number, infusionId?: number): void {
+    if (infusionId !== undefined) this.lastSavedReadingAt.delete(infusionId);
     const dev = this.db
       .prepare(
         "SELECT d.serial FROM beds b JOIN devices d ON d.id = b.device_id WHERE b.id = ?",
@@ -273,7 +288,7 @@ export class WardRuntime {
         break;
       case "toggle_wifi":
         sim.setOnline(action.online);
-        this.handleStatusMessage(row.serial, action.online, true);
+        this.handleStatusMessage(row.serial, action.online, true, !action.online);
         break;
       case "set_battery":
         sim.setBattery(action.battery);
@@ -303,31 +318,69 @@ export class WardRuntime {
     }
   }
 
-  private handleStatusMessage(serial: string, online: boolean, simulated: boolean): void {
+  private handleStatusMessage(
+    serial: string,
+    online: boolean,
+    simulated: boolean,
+    emit = true,
+  ): void {
+    const bedRow = this.db
+      .prepare(
+        `SELECT d.id AS device_id, b.id AS bed_id, i.id AS infusion_id
+         FROM devices d
+         LEFT JOIN beds b ON b.device_id = d.id
+         LEFT JOIN infusions i ON i.bed_id = b.id AND i.ended_at IS NULL
+         WHERE d.serial = ?`,
+      )
+      .get(serial) as
+      | { device_id: number; bed_id: number | null; infusion_id: number | null }
+      | undefined;
+    if (!bedRow) return;
+
     this.ingestMessages += 1;
     const prev = this.live.get(serial);
+    const defaultOnlineState: DeviceState = bedRow.infusion_id !== null ? "normal" : "idle";
     this.live.set(serial, {
       online,
       battery: prev?.battery ?? null,
-      state: online ? (prev?.state === "offline" ? "normal" : prev?.state ?? "normal") : "offline",
+      state: online
+        ? prev?.state === "offline"
+          ? defaultOnlineState
+          : (prev?.state ?? defaultOnlineState)
+        : "offline",
       volumeMl: prev?.volumeMl ?? null,
       rateMlH: prev?.rateMlH ?? null,
       minutesLeft: prev?.minutesLeft ?? null,
-      lastReadingAt: online ? Date.now() : prev?.lastReadingAt ?? null,
+      lastReadingAt: online ? Date.now() : (prev?.lastReadingAt ?? null),
       simulated,
     });
     if (online) {
-      this.db.prepare("UPDATE devices SET last_seen_at = ? WHERE serial = ?").run(Date.now(), serial);
+      this.db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(Date.now(), bedRow.device_id);
     }
-    const bedRow = this.db
-      .prepare("SELECT b.id FROM beds b JOIN devices d ON d.id = b.device_id WHERE d.serial = ?")
-      .get(serial) as { id: number } | undefined;
-    if (bedRow) this.emitBedUpdate(bedRow.id);
+    if (emit && bedRow.bed_id !== null) this.emitBedUpdate(bedRow.bed_id);
   }
 
   private handleStateMessage(serial: string, payload: MqttStatePayload, simulated: boolean): void {
+    const bedRow = this.db
+      .prepare(
+        `SELECT d.id AS device_id, b.id AS bed_id, i.id AS infusion_id
+         FROM devices d
+         LEFT JOIN beds b ON b.device_id = d.id
+         LEFT JOIN infusions i ON i.bed_id = b.id AND i.ended_at IS NULL
+         WHERE d.serial = ?`,
+      )
+      .get(serial) as
+      | { device_id: number; bed_id: number | null; infusion_id: number | null }
+      | undefined;
+    if (!bedRow) return;
+
+    const now = payload.at > 0 ? payload.at : Date.now();
+    const prev = this.live.get(serial);
+    if (prev?.lastReadingAt !== null && prev?.lastReadingAt !== undefined && now < prev.lastReadingAt) {
+      return;
+    }
+
     this.ingestMessages += 1;
-    const now = payload.at || Date.now();
     this.live.set(serial, {
       online: true,
       battery: payload.battery,
@@ -339,19 +392,9 @@ export class WardRuntime {
       simulated,
     });
 
-    this.db.prepare("UPDATE devices SET last_seen_at = ? WHERE serial = ?").run(now, serial);
+    this.db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(now, bedRow.device_id);
 
-    const bedRow = this.db
-      .prepare(
-        `SELECT b.id AS bed_id, i.id AS infusion_id
-         FROM beds b
-         JOIN devices d ON d.id = b.device_id
-         LEFT JOIN infusions i ON i.bed_id = b.id AND i.ended_at IS NULL
-         WHERE d.serial = ?`,
-      )
-      .get(serial) as { bed_id: number; infusion_id: number | null } | undefined;
-
-    if (!bedRow) return;
+    if (bedRow.bed_id === null) return;
 
     // Store one reading per minute per active infusion (docs/DATABASE.md)
     if (bedRow.infusion_id !== null) {
@@ -384,29 +427,49 @@ export class WardRuntime {
       | undefined;
     if (!devRow) return;
 
+    const when = payload.at > 0 ? payload.at : Date.now();
     if (payload.active) {
+      const cleared = this.db
+        .prepare("SELECT cleared_seq, cleared_at FROM alarm_state WHERE device_id = ? AND type = ?")
+        .get(devRow.device_id, payload.type) as { cleared_seq: number; cleared_at: number } | undefined;
+      const alreadyClearedAt = cleared && cleared.cleared_seq > payload.seq ? Math.max(when, cleared.cleared_at) : null;
       // Unique (device_id, seq) prevents duplicate rows on repeated MQTT delivery
       const res = this.db
         .prepare(
-          `INSERT OR IGNORE INTO alarms (device_id, infusion_id, seq, type, raised_at)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO alarms (device_id, infusion_id, seq, type, raised_at, cleared_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .run(devRow.device_id, devRow.infusion_id, payload.seq, payload.type, payload.at);
+        .run(devRow.device_id, devRow.infusion_id, payload.seq, payload.type, when, alreadyClearedAt);
       if (Number(res.changes ?? 0) > 0) {
         this.emitAlarmUpdate(Number(res.lastInsertRowid));
       }
     } else {
-      const open = this.db
+      const openRows = this.db
         .prepare(
           `SELECT id FROM alarms
-           WHERE device_id = ? AND type = ? AND cleared_at IS NULL
-           ORDER BY raised_at DESC LIMIT 1`,
+           WHERE device_id = ? AND type = ? AND cleared_at IS NULL AND seq < ?`,
         )
-        .get(devRow.device_id, payload.type) as { id: number } | undefined;
-      if (open) {
-        this.db.prepare("UPDATE alarms SET cleared_at = ? WHERE id = ?").run(payload.at, open.id);
-        this.emitAlarmUpdate(open.id);
+        .all(devRow.device_id, payload.type, payload.seq) as Array<{ id: number }>;
+      if (openRows.length > 0) {
+        this.db
+          .prepare(
+            `UPDATE alarms
+             SET cleared_at = CASE WHEN ? < raised_at THEN raised_at ELSE ? END
+             WHERE device_id = ? AND type = ? AND cleared_at IS NULL AND seq < ?`,
+          )
+          .run(when, when, devRow.device_id, payload.type, payload.seq);
+        for (const row of openRows) {
+          this.emitAlarmUpdate(row.id);
+        }
       }
+      this.db
+        .prepare(
+          `INSERT INTO alarm_state (device_id, type, cleared_seq, cleared_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(device_id, type) DO UPDATE SET
+             cleared_seq = CASE WHEN excluded.cleared_seq > cleared_seq THEN excluded.cleared_seq ELSE cleared_seq END,
+             cleared_at = CASE WHEN excluded.cleared_seq >= cleared_seq THEN excluded.cleared_at ELSE cleared_at END`,
+        )
+        .run(devRow.device_id, payload.type, payload.seq, when);
     }
 
     if (devRow.bed_id !== null) this.emitBedUpdate(devRow.bed_id);
@@ -494,7 +557,11 @@ export class WardRuntime {
       ? "idle"
       : !online
         ? "offline"
-        : (live?.state ?? (r.inf_id ? "normal" : "idle"));
+        : r.inf_id
+          ? (live?.state ?? "normal")
+          : live?.state === "sensor_fault"
+            ? "sensor_fault"
+            : "idle";
 
     return {
       id: r.id as number,

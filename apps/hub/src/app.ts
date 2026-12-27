@@ -76,12 +76,43 @@ export async function buildHubApp(opts: BuildAppOptions) {
   app.setSerializerCompiler(serializerCompiler);
   app.decorateRequest("authUser", null);
 
+  const allowedOrigins = new Set(
+    cfg.allowedOrigin
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  const dummyPasswordHash = hashPassword("not-a-real-password-dummy");
+  const sseClosers = new Set<() => void>();
+
+  function parseEpochParam(raw: string | undefined, fallback: number): number | null {
+    if (raw === undefined || raw === "") return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) && Number.isInteger(n) && n >= 0 ? n : null;
+  }
+
+  function parseLimitParam(raw: string | undefined, fallback: number): number | null {
+    if (raw === undefined || raw === "") return fallback;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1) return null;
+    return Math.min(500, n);
+  }
+
+  function isSqliteConstraint(err: unknown, kind: "UNIQUE" | "FOREIGN KEY"): boolean {
+    const msg = err instanceof Error ? err.message : String(err);
+    return msg.toUpperCase().includes(kind);
+  }
+
+  app.addHook("onClose", async () => {
+    for (const close of Array.from(sseClosers)) close();
+  });
+
   await app.register(helmet, {
     contentSecurityPolicy: false, // Allows SPA inline styles/SSE cleanly on local ward host
   });
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin || origin === cfg.allowedOrigin || origin.startsWith("http://localhost:") || origin.startsWith("http://127.0.0.1:")) {
+      if (!origin || allowedOrigins.has(origin)) {
         cb(null, true);
       } else {
         cb(null, false);
@@ -215,9 +246,10 @@ export async function buildHubApp(opts: BuildAppOptions) {
         | { id: number; username: string; password_hash: string; role: UserRole; disabled_at: number | null }
         | undefined;
 
-      if (!row || row.disabled_at !== null || !verifyPassword(password, row.password_hash)) {
+      const passwordOk = verifyPassword(password, row?.password_hash ?? dummyPasswordHash);
+      if (!row || row.disabled_at !== null || !passwordOk) {
         lockout.recordFailure(lockKey);
-        appendAudit(db, null, "auth.login_failed", `username=${username} ip=${req.ip}`);
+        appendAudit(db, null, "auth.login_failed", `username=${row ? username : "unknown"} ip=${req.ip}`);
         return sendError(reply, 401, "INVALID_CREDENTIALS", "Invalid username or password");
       }
 
@@ -257,7 +289,12 @@ export async function buildHubApp(opts: BuildAppOptions) {
     if (raw) {
       db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashSessionToken(raw));
     }
-    reply.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+    reply.clearCookie(SESSION_COOKIE_NAME, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: cfg.cookieSecure,
+      path: "/",
+    });
     return { ok: true };
   });
 
@@ -307,9 +344,15 @@ export async function buildHubApp(opts: BuildAppOptions) {
     if (!Number.isInteger(bedId) || bedId <= 0) {
       return sendError(reply, 400, "INVALID_ID", "Invalid bed id");
     }
+    const bed = db.prepare("SELECT id FROM beds WHERE id = ?").get(bedId);
+    if (!bed) return sendError(reply, 404, "NOT_FOUND", "Bed not found");
+
     const q = req.query as { from?: string; to?: string };
-    const to = q.to ? Number(q.to) : Date.now();
-    const from = q.from ? Number(q.from) : to - 6 * 3_600_000;
+    const to = parseEpochParam(q.to, Date.now());
+    const from = to === null ? null : parseEpochParam(q.from, to - 6 * 3_600_000);
+    if (from === null || to === null || from > to) {
+      return sendError(reply, 400, "INVALID_INPUT", "Invalid from/to query range");
+    }
 
     const rows = db
       .prepare(
@@ -317,7 +360,7 @@ export async function buildHubApp(opts: BuildAppOptions) {
          FROM readings r
          JOIN infusions i ON i.id = r.infusion_id
          WHERE i.bed_id = ? AND r.at BETWEEN ? AND ?
-         ORDER BY r.at ASC
+         ORDER BY r.at DESC
          LIMIT 2000`,
       )
       .all(bedId, from, to) as Array<{
@@ -326,6 +369,7 @@ export async function buildHubApp(opts: BuildAppOptions) {
       rate_ml_per_h: number | null;
       state: string;
     }>;
+    rows.reverse();
 
     return {
       readings: rows.map((r) => ({
@@ -343,6 +387,8 @@ export async function buildHubApp(opts: BuildAppOptions) {
     if (!Number.isInteger(bedId) || bedId <= 0 || !parsed.success) {
       return sendError(reply, 400, "INVALID_INPUT", "Invalid bed layout payload");
     }
+    const bed = db.prepare("SELECT id FROM beds WHERE id = ?").get(bedId);
+    if (!bed) return sendError(reply, 404, "NOT_FOUND", "Bed not found");
     db.prepare(
       `INSERT INTO bed_layouts (bed_id, zone, x, y) VALUES (?, ?, ?, ?)
        ON CONFLICT(bed_id) DO UPDATE SET zone = excluded.zone, x = excluded.x, y = excluded.y`,
@@ -369,30 +415,40 @@ export async function buildHubApp(opts: BuildAppOptions) {
     if (!profile) return sendError(reply, 404, "NOT_FOUND", "Container profile not found");
 
     const now = Date.now();
-    // End any previous open infusion on the bed cleanly
-    db.prepare("UPDATE infusions SET ended_at = ? WHERE bed_id = ? AND ended_at IS NULL").run(
-      now,
-      bedId,
-    );
     const expected = parsed.data.expectedMlH ?? null;
-    const res = db
-      .prepare(
-        "INSERT INTO infusions (bed_id, profile_id, expected_ml_per_h, started_at) VALUES (?, ?, ?, ?)",
-      )
-      .run(bedId, profile.id, expected, now);
-    const infusionId = Number(res.lastInsertRowid);
+    let infusionId: number;
+    db.exec("BEGIN");
+    try {
+      // End any previous open infusion on the bed cleanly
+      db.prepare("UPDATE infusions SET ended_at = ? WHERE bed_id = ? AND ended_at IS NULL").run(
+        now,
+        bedId,
+      );
+      const res = db
+        .prepare(
+          "INSERT INTO infusions (bed_id, profile_id, expected_ml_per_h, started_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(bedId, profile.id, expected, now);
+      infusionId = Number(res.lastInsertRowid);
 
-    db.prepare(
-      "INSERT INTO readings (infusion_id, at, volume_ml, rate_ml_per_h, state) VALUES (?, ?, ?, ?, 'normal')",
-    ).run(infusionId, now, profile.nominal_ml, expected ?? 0);
+      const current = runtime.getBedSnapshot(bedId);
+      const initState = current && !current.online ? "offline" : current?.state === "sensor_fault" ? "sensor_fault" : "normal";
+      db.prepare(
+        "INSERT INTO readings (infusion_id, at, volume_ml, rate_ml_per_h, state) VALUES (?, ?, ?, ?, ?)",
+      ).run(infusionId, now, profile.nominal_ml, expected ?? 0, initState);
 
-    appendAudit(
-      db,
-      req.authUser!.id,
-      "infusion.start",
-      `bed=${bed.label} profile=${profile.name} expectedMlH=${expected ?? "none"}`,
-      now,
-    );
+      appendAudit(
+        db,
+        req.authUser!.id,
+        "infusion.start",
+        `bed=${bed.label} profile=${profile.name} expectedMlH=${expected ?? "none"}`,
+        now,
+      );
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
     runtime.notifyInfusionStarted(bedId, profile.nominal_ml, expected);
 
     return reply.status(201).send({
@@ -416,16 +472,19 @@ export async function buildHubApp(opts: BuildAppOptions) {
     const now = Date.now();
     db.prepare("UPDATE infusions SET ended_at = ? WHERE id = ?").run(now, infusionId);
     appendAudit(db, req.authUser!.id, "infusion.end", `bed=${row.label} infusionId=${infusionId}`, now);
-    runtime.notifyInfusionEnded(row.bed_id);
+    runtime.notifyInfusionEnded(row.bed_id, infusionId);
     return { ok: true };
   });
 
   // Alarms & Acknowledgement (hub log only — never silences bedside device alarm)
-  app.get("/api/alarms", { preHandler: requireAuth }, async (req) => {
+  app.get("/api/alarms", { preHandler: requireAuth }, async (req, reply) => {
     const q = req.query as { from?: string; to?: string; limit?: string };
-    const to = q.to ? Number(q.to) : Date.now();
-    const from = q.from ? Number(q.from) : to - 7 * 86_400_000;
-    const limit = Math.min(500, Math.max(1, Number(q.limit ?? 200)));
+    const to = parseEpochParam(q.to, Date.now());
+    const from = to === null ? null : parseEpochParam(q.from, to - 7 * 86_400_000);
+    const limit = parseLimitParam(q.limit, 200);
+    if (from === null || to === null || from > to || limit === null) {
+      return sendError(reply, 400, "INVALID_INPUT", "Invalid from, to, or limit query parameter");
+    }
 
     const rows = db
       .prepare(
@@ -450,16 +509,14 @@ export async function buildHubApp(opts: BuildAppOptions) {
     }
     const existing = runtime.getAlarmById(alarmId);
     if (!existing) return sendError(reply, 404, "NOT_FOUND", "Alarm not found");
-    if (existing.ackedAt !== null) {
-      return { alarm: existing, alreadyAcked: true };
-    }
 
     const now = Date.now();
-    db.prepare("UPDATE alarms SET acked_at = ?, acked_by = ? WHERE id = ?").run(
-      now,
-      req.authUser!.id,
-      alarmId,
-    );
+    const res = db
+      .prepare("UPDATE alarms SET acked_at = ?, acked_by = ? WHERE id = ? AND acked_at IS NULL")
+      .run(now, req.authUser!.id, alarmId);
+    if (Number(res.changes ?? 0) === 0) {
+      return { alarm: runtime.getAlarmById(alarmId), alreadyAcked: true };
+    }
     appendAudit(
       db,
       req.authUser!.id,
@@ -474,10 +531,13 @@ export async function buildHubApp(opts: BuildAppOptions) {
   });
 
   // Analytics summary
-  app.get("/api/analytics/summary", { preHandler: requireAuth }, async (req) => {
+  app.get("/api/analytics/summary", { preHandler: requireAuth }, async (req, reply) => {
     const q = req.query as { from?: string; to?: string };
-    const to = q.to ? Number(q.to) : Date.now();
-    const from = q.from ? Number(q.from) : to - 24 * 3_600_000;
+    const to = parseEpochParam(q.to, Date.now());
+    const from = to === null ? null : parseEpochParam(q.from, to - 24 * 3_600_000);
+    if (from === null || to === null || from > to) {
+      return sendError(reply, 400, "INVALID_INPUT", "Invalid from/to query range");
+    }
     const days = Math.max(1 / 24, (to - from) / 86_400_000);
 
     const rows = db
@@ -517,7 +577,7 @@ export async function buildHubApp(opts: BuildAppOptions) {
         ackSumMs += Math.max(0, r.acked_at - r.raised_at);
         ackCount += 1;
       }
-      const hour = new Date(r.raised_at).getHours();
+      const hour = new Date(r.raised_at).getUTCHours();
       const key = `${hour}|${r.bed_label}`;
       const cell = heat.get(key) ?? { hour, bedLabel: r.bed_label, count: 0 };
       cell.count += 1;
@@ -540,27 +600,55 @@ export async function buildHubApp(opts: BuildAppOptions) {
 
   // Server-Sent Events live stream
   app.get("/api/events", { preHandler: requireAuth }, async (req, reply) => {
-    reply.raw.writeHead(200, {
+    reply.hijack();
+    const headers: Record<string, string> = {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
-    });
-    reply.raw.write(
-      `data: ${JSON.stringify({ type: "heartbeat", at: Date.now() })}\n\n`,
-    );
+    };
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.has(origin)) {
+      headers["Access-Control-Allow-Origin"] = origin;
+      headers["Access-Control-Allow-Credentials"] = "true";
+      headers["Vary"] = "Origin";
+    }
+    reply.raw.writeHead(200, headers);
 
-    const unsubscribe = runtime.subscribe((event) => {
-      try {
-        reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
-      } catch {
-        unsubscribe();
-      }
-    });
-
-    req.raw.on("close", () => {
+    let closed = false;
+    let unsubscribe = () => {};
+    let sessionTimer: ReturnType<typeof setInterval> | undefined;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      if (sessionTimer) clearInterval(sessionTimer);
       unsubscribe();
-    });
+      sseClosers.delete(closeStream);
+    };
+    const closeStream = () => {
+      cleanup();
+      if (!reply.raw.writableEnded && !reply.raw.destroyed) reply.raw.end();
+    };
+    sseClosers.add(closeStream);
+
+    const writeEvent = (payload: unknown) => {
+      if (closed || reply.raw.destroyed || reply.raw.writableEnded) return cleanup();
+      try {
+        reply.raw.write(`data: ${JSON.stringify(payload)}\n\n`);
+      } catch {
+        closeStream();
+      }
+    };
+
+    writeEvent({ type: "heartbeat", at: Date.now() });
+    unsubscribe = runtime.subscribe((event) => writeEvent(event));
+    sessionTimer = setInterval(() => {
+      if (!resolveSession(req)) closeStream();
+    }, 15_000);
+
+    req.raw.on("close", cleanup);
+    reply.raw.on("close", cleanup);
+    reply.raw.on("error", cleanup);
   });
 
   // Admin: Devices, Beds, Profiles, Users, Audit
@@ -607,8 +695,11 @@ export async function buildHubApp(opts: BuildAppOptions) {
         );
       appendAudit(db, req.authUser!.id, "device.create", `serial=${parsed.data.serial}`);
       return reply.status(201).send({ id: Number(res.lastInsertRowid) });
-    } catch {
-      return sendError(reply, 409, "CONFLICT", "Device serial already exists");
+    } catch (err) {
+      if (isSqliteConstraint(err, "UNIQUE")) {
+        return sendError(reply, 409, "CONFLICT", "Device serial already exists");
+      }
+      throw err;
     }
   });
 
@@ -645,20 +736,31 @@ export async function buildHubApp(opts: BuildAppOptions) {
   app.post("/api/admin/beds", { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = CreateBedSchema.safeParse(req.body);
     if (!parsed.success) return sendError(reply, 400, "INVALID_INPUT", "Invalid bed payload");
+    let id: number;
+    db.exec("BEGIN");
     try {
       const res = db
         .prepare("INSERT INTO beds (label, device_id) VALUES (?, ?)")
         .run(parsed.data.label, parsed.data.deviceId ?? null);
-      const id = Number(res.lastInsertRowid);
+      id = Number(res.lastInsertRowid);
       db.prepare("INSERT INTO bed_layouts (bed_id, zone, x, y) VALUES (?, ?, 50, 50)").run(
         id,
         parsed.data.zone,
       );
       appendAudit(db, req.authUser!.id, "bed.create", `label=${parsed.data.label}`);
-      return reply.status(201).send({ id });
-    } catch {
-      return sendError(reply, 409, "CONFLICT", "Bed label or device assignment already exists");
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      if (isSqliteConstraint(err, "FOREIGN KEY")) {
+        return sendError(reply, 400, "INVALID_REFERENCE", "Referenced device does not exist");
+      }
+      if (isSqliteConstraint(err, "UNIQUE")) {
+        return sendError(reply, 409, "CONFLICT", "Bed label or device assignment already exists");
+      }
+      throw err;
     }
+    runtime.emitBedUpdate(id);
+    return reply.status(201).send({ id });
   });
 
   app.patch("/api/admin/beds/:id", { preHandler: requireAdmin }, async (req, reply) => {
@@ -667,16 +769,35 @@ export async function buildHubApp(opts: BuildAppOptions) {
     if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
       return sendError(reply, 400, "INVALID_INPUT", "Invalid bed update");
     }
-    if (parsed.data.label !== undefined) {
-      db.prepare("UPDATE beds SET label = ? WHERE id = ?").run(parsed.data.label, id);
+    const existing = db.prepare("SELECT id FROM beds WHERE id = ?").get(id);
+    if (!existing) return sendError(reply, 404, "NOT_FOUND", "Bed not found");
+
+    db.exec("BEGIN");
+    try {
+      if (parsed.data.label !== undefined) {
+        db.prepare("UPDATE beds SET label = ? WHERE id = ?").run(parsed.data.label, id);
+      }
+      if (parsed.data.deviceId !== undefined) {
+        db.prepare("UPDATE beds SET device_id = ? WHERE id = ?").run(parsed.data.deviceId, id);
+      }
+      if (parsed.data.zone !== undefined) {
+        db.prepare(
+          `INSERT INTO bed_layouts (bed_id, zone, x, y) VALUES (?, ?, 50, 50)
+           ON CONFLICT(bed_id) DO UPDATE SET zone = excluded.zone`,
+        ).run(id, parsed.data.zone);
+      }
+      appendAudit(db, req.authUser!.id, "bed.update", `bedId=${id}`);
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      if (isSqliteConstraint(err, "FOREIGN KEY")) {
+        return sendError(reply, 400, "INVALID_REFERENCE", "Referenced device does not exist");
+      }
+      if (isSqliteConstraint(err, "UNIQUE")) {
+        return sendError(reply, 409, "CONFLICT", "Bed label or device assignment already exists");
+      }
+      throw err;
     }
-    if (parsed.data.deviceId !== undefined) {
-      db.prepare("UPDATE beds SET device_id = ? WHERE id = ?").run(parsed.data.deviceId, id);
-    }
-    if (parsed.data.zone !== undefined) {
-      db.prepare("UPDATE bed_layouts SET zone = ? WHERE bed_id = ?").run(parsed.data.zone, id);
-    }
-    appendAudit(db, req.authUser!.id, "bed.update", `bedId=${id}`);
     runtime.emitBedUpdate(id);
     return { bed: runtime.getBedSnapshot(id) };
   });
@@ -712,8 +833,11 @@ export async function buildHubApp(opts: BuildAppOptions) {
         );
       appendAudit(db, req.authUser!.id, "profile.create", `name=${parsed.data.name}`);
       return reply.status(201).send({ id: Number(res.lastInsertRowid) });
-    } catch {
-      return sendError(reply, 409, "CONFLICT", "Profile name already exists");
+    } catch (err) {
+      if (isSqliteConstraint(err, "UNIQUE")) {
+        return sendError(reply, 409, "CONFLICT", "Profile name already exists");
+      }
+      throw err;
     }
   });
 
@@ -742,14 +866,20 @@ export async function buildHubApp(opts: BuildAppOptions) {
         .run(parsed.data.username, hashPassword(parsed.data.password), parsed.data.role);
       appendAudit(db, req.authUser!.id, "user.create", `username=${parsed.data.username} role=${parsed.data.role}`);
       return reply.status(201).send({ id: Number(res.lastInsertRowid) });
-    } catch {
-      return sendError(reply, 409, "CONFLICT", "Username already exists");
+    } catch (err) {
+      if (isSqliteConstraint(err, "UNIQUE")) {
+        return sendError(reply, 409, "CONFLICT", "Username already exists");
+      }
+      throw err;
     }
   });
 
-  app.get("/api/admin/audit", { preHandler: requireAdmin }, async (req) => {
+  app.get("/api/admin/audit", { preHandler: requireAdmin }, async (req, reply) => {
     const q = req.query as { limit?: string };
-    const limit = Math.min(500, Math.max(1, Number(q.limit ?? 150)));
+    const limit = parseLimitParam(q.limit, 150);
+    if (limit === null) {
+      return sendError(reply, 400, "INVALID_INPUT", "Invalid limit query parameter");
+    }
     const rows = db
       .prepare(
         `SELECT l.id, l.at, l.user_id, u.username, l.action, l.detail
@@ -798,6 +928,13 @@ export async function buildHubApp(opts: BuildAppOptions) {
         return sendError(reply, 404, "NOT_FOUND", "API endpoint not found");
       }
       return reply.sendFile("index.html");
+    });
+  } else {
+    app.setNotFoundHandler(async (req, reply) => {
+      if (req.url.startsWith("/api/")) {
+        return sendError(reply, 404, "NOT_FOUND", "API endpoint not found");
+      }
+      return sendError(reply, 404, "NOT_FOUND", "Route not found");
     });
   }
 

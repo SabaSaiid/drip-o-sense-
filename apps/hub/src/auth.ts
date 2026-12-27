@@ -26,12 +26,23 @@ export function verifyPassword(password: string, stored: string): boolean {
   const p = Number(parts[3]);
   const salt = parts[4];
   const expectedHex = parts[5];
-  if (!n || !r || !p || !salt || !expectedHex) return false;
+  if (
+    !Number.isInteger(n) || n < 1024 || n > 131072 || (n & (n - 1)) !== 0 ||
+    !Number.isInteger(r) || r < 1 || r > 32 ||
+    !Number.isInteger(p) || p < 1 || p > 8 ||
+    !salt || !expectedHex || expectedHex.length !== KEYLEN * 2 || !/^[0-9a-f]+$/i.test(expectedHex)
+  ) {
+    return false;
+  }
 
-  const actual = scryptSync(password, salt, KEYLEN, { N: n, r, p });
-  const expected = Buffer.from(expectedHex, "hex");
-  if (actual.length !== expected.length) return false;
-  return timingSafeEqual(actual, expected);
+  try {
+    const actual = scryptSync(password, salt, KEYLEN, { N: n, r, p });
+    const expected = Buffer.from(expectedHex, "hex");
+    if (actual.length !== expected.length) return false;
+    return timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
 }
 
 export function createSessionToken(): { raw: string; hash: string } {
@@ -46,6 +57,7 @@ export function hashSessionToken(raw: string): string {
 // Simple in-memory login lockout tracker (per username+IP)
 interface AttemptState {
   count: number;
+  lastFailureAt: number;
   lockedUntil: number;
 }
 
@@ -53,23 +65,43 @@ export class LoginLockoutTracker {
   private attempts = new Map<string, AttemptState>();
   private readonly maxAttempts = 5;
   private readonly lockMs = 5 * 60 * 1000;
+  private readonly windowMs = 15 * 60 * 1000;
+  private readonly maxEntries = 10_000;
+
+  private prune(nowMs: number): void {
+    for (const [k, v] of this.attempts) {
+      if ((v.lockedUntil > 0 && v.lockedUntil <= nowMs) || nowMs - v.lastFailureAt > this.windowMs) {
+        this.attempts.delete(k);
+      }
+    }
+    while (this.attempts.size >= this.maxEntries) {
+      const oldest = this.attempts.keys().next().value;
+      if (oldest === undefined) break;
+      this.attempts.delete(oldest);
+    }
+  }
 
   isLocked(key: string, nowMs = Date.now()): boolean {
     const entry = this.attempts.get(key);
     if (!entry) return false;
     if (entry.lockedUntil > nowMs) return true;
-    if (entry.lockedUntil !== 0 && entry.lockedUntil <= nowMs) {
+    if ((entry.lockedUntil !== 0 && entry.lockedUntil <= nowMs) || nowMs - entry.lastFailureAt > this.windowMs) {
       this.attempts.delete(key);
     }
     return false;
   }
 
   recordFailure(key: string, nowMs = Date.now()): void {
-    const cur = this.attempts.get(key) ?? { count: 0, lockedUntil: 0 };
-    cur.count += 1;
-    if (cur.count >= this.maxAttempts) {
-      cur.lockedUntil = nowMs + this.lockMs;
-    }
+    const prev = this.attempts.get(key);
+    const active = prev && nowMs - prev.lastFailureAt <= this.windowMs;
+    const count = active ? prev.count + 1 : 1;
+    const cur: AttemptState = {
+      count,
+      lastFailureAt: nowMs,
+      lockedUntil: count >= this.maxAttempts ? nowMs + this.lockMs : 0,
+    };
+    this.attempts.delete(key);
+    if (this.attempts.size >= this.maxEntries) this.prune(nowMs);
     this.attempts.set(key, cur);
   }
 

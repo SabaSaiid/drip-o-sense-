@@ -114,7 +114,10 @@ extern "C" void app_main() {
         const bool fresh = board::read_grams(grams);
         if (fresh) monitor.sample(grams, now);
 
-        if (net::take_config(config)) monitor.configure(config);
+        if (net::take_config(config)) {
+            monitor.configure(config);
+            config = monitor.config();
+        }
 
         // Short press: next bag type when idle, acknowledge when running. Hold 2 s: start or stop.
         const bool down = board::button_down();
@@ -126,6 +129,7 @@ extern "C" void app_main() {
                 report_changes(0, now);
             } else {
                 monitor.start(config, now);
+                monitor.set_battery(board::battery_percent());
             }
         }
         if (!down && was_down && !held && us - down_at > 30000) {

@@ -30,6 +30,7 @@ def bed(env, rng, stats, wifi):
             m.sample(load[i], t[i])
             if i % HZ != HZ - 1:
                 continue
+            m.tick(t[i])
             yield env.timeout(1)
             flags = m.read()["alarms"]
             for name in ("nearly_empty", "no_flow", "fast_flow"):
@@ -76,7 +77,9 @@ def main():
            "block_delay_s_median": round(float(np.median(delays))) if delays else None,
            "false_alarms_per_bed_per_day": round(stats["false_alarms"] / BEDS / HOURS * 24, 3)}
     res = {k: (int(v) if isinstance(v, np.integer) else v) for k, v in res.items()}
-    (ROOT / "results/ward.json").write_text(json.dumps(res, indent=2) + "\n")
+    out_path = ROOT / "results/ward.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res))
 
 

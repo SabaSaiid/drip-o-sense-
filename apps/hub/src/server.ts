@@ -8,12 +8,14 @@ async function main() {
   seedIfEmpty(db, cfg);
 
   const { app, runtime } = await buildHubApp({ db, cfg });
-  runtime.start();
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     app.log.info({ signal }, "Shutting down Drip-Sense hub");
     runtime.stop();
-    await app.close();
+    await app.close().catch(() => {});
     db.close();
     process.exit(0);
   };
@@ -21,7 +23,14 @@ async function main() {
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
-  await app.listen({ port: cfg.port, host: cfg.host });
+  try {
+    await app.listen({ port: cfg.port, host: cfg.host });
+  } catch (err) {
+    await app.close().catch(() => {});
+    db.close();
+    throw err;
+  }
+  runtime.start();
   app.log.info(
     {
       url: `http://${cfg.host}:${cfg.port}`,

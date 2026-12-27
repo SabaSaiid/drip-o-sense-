@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api.js";
 import { EChartBox } from "./EChartBox.js";
 
@@ -48,6 +48,13 @@ export function BedDetailDrawer({
   const [profileId, setProfileId] = useState<number>(profiles[0]?.id ?? 1);
   const [expectedMlH, setExpectedMlH] = useState<string>("100");
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profiles.length > 0 && !profiles.some((p) => p.id === profileId)) {
+      setProfileId(profiles[0]!.id);
+    }
+  }, [profiles, profileId]);
 
   const readingsQuery = useQuery({
     queryKey: ["readings", bed.id],
@@ -154,11 +161,14 @@ export function BedDetailDrawer({
 
   async function handleStart() {
     setBusy(true);
+    setActionError(null);
     try {
       const rate = Number(expectedMlH);
       await api.startInfusion(bed.id, profileId, Number.isFinite(rate) && rate >= 5 ? rate : null);
       await qc.invalidateQueries({ queryKey: ["beds"] });
       await qc.invalidateQueries({ queryKey: ["readings", bed.id] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to start infusion");
     } finally {
       setBusy(false);
     }
@@ -167,9 +177,12 @@ export function BedDetailDrawer({
   async function handleEnd() {
     if (!bed.infusion) return;
     setBusy(true);
+    setActionError(null);
     try {
       await api.endInfusion(bed.infusion.id);
       await qc.invalidateQueries({ queryKey: ["beds"] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to end infusion");
     } finally {
       setBusy(false);
     }
@@ -197,7 +210,9 @@ export function BedDetailDrawer({
                         ? "bg-[var(--ds-disturbed-soft)] text-[var(--ds-disturbed)]"
                         : meta.tone === "offline"
                           ? "bg-[var(--ds-offline-soft)] text-[var(--ds-offline)]"
-                          : "bg-[var(--ds-ok-soft)] text-[var(--ds-ok)]"
+                          : meta.tone === "ok"
+                            ? "bg-[var(--ds-ok-soft)] text-[var(--ds-ok)]"
+                            : "bg-[var(--ds-surface-muted)] text-[var(--ds-text-muted)]"
                 }`}
               >
                 {meta.symbol} {meta.label}
@@ -335,6 +350,11 @@ export function BedDetailDrawer({
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ds-text-subtle)]">
             Infusion Controls (No Patient Names Stored)
           </h3>
+          {actionError && (
+            <div role="alert" className="mt-2 rounded bg-[var(--ds-crit-soft)] px-3 py-1.5 text-xs text-[var(--ds-crit)]">
+              {actionError}
+            </div>
+          )}
           {bed.infusion ? (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="text-sm">

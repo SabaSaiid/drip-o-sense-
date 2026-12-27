@@ -9,11 +9,17 @@ from core import ROOT
 
 
 def spice(text):
-    with tempfile.NamedTemporaryFile("w", suffix=".cir", delete=False) as f:
-        f.write(text)
-    out = subprocess.run(["ngspice", "-b", f.name], capture_output=True, text=True).stdout
-    pathlib.Path(f.name).unlink()
-    return {k: float(v) for k, v in re.findall(r"^(\w+)\s*=\s*([-+0-9.eE]+)", out, re.M)}
+    f = tempfile.NamedTemporaryFile("w", suffix=".cir", delete=False, encoding="utf-8")
+    path = pathlib.Path(f.name)
+    try:
+        with f:
+            f.write(text)
+        proc = subprocess.run(["ngspice", "-b", str(path)], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"ngspice failed (exit {proc.returncode}):\n{proc.stderr or proc.stdout}")
+        return {k: float(v) for k, v in re.findall(r"^(\w+)\s*=\s*([-+0-9.eE]+)", proc.stdout, re.M)}
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def rail(v_source, dropout, r_source=0.15):
@@ -22,6 +28,7 @@ def rail(v_source, dropout, r_source=0.15):
 V1 src 0 {v_source}
 RS src vin {r_source}
 CIN vin 0 100u
+Bvin vin 0 I = max(0, I(Vsense))
 Breg raw 0 V = min(3.3, V(vin) - {dropout} - 0.1*I(Vsense))
 Vsense raw out 0
 COUT out 0 220u
@@ -48,7 +55,9 @@ def main():
            "buzzer": {"on_current_mA": round(abs(fixed["i_on"]) * 1000, 1), "vce_sat_V": round(fixed["vce_sat"], 3),
                       "peak_V_with_diode": round(fixed["v_peak"], 1), "peak_V_without_diode": round(bare["v_peak"], 1)},
            "rail_min_V": rails, "rail_ok": {k: v >= brownout for k, v in rails.items()}}
-    (ROOT / "results/circuit.json").write_text(json.dumps(res, indent=2) + "\n")
+    out_path = ROOT / "results/circuit.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res))
 
 

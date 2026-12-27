@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = "https://drip-sense.example";
+  const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://drip-sense.example").replace(/\/+$/, "");
   const routes = ["", "/demo", "/hardware", "/safety", "/roadmap", "/docs", "/pilot"];
   return routes.map((route) => ({
     url: `${base}${route}`,

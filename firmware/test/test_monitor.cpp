@@ -101,6 +101,29 @@ int main() {
     m.tick(1);
     CHECK(!(m.reading().alarms & LOW_BATTERY));
 
+    // Hanging a new bag (> NEW_BAG_G) clears latched NO_FLOW and FAST_FLOW alarms immediately.
+    m.start({0, 100, 50}, 0);
+    run(m, 0, 900, [](double t) { return bag(std::fmin(t, 600.0), 200, 100); });
+    CHECK(m.reading().alarms & NO_FLOW);
+    run(m, 900, 902, [](double t) { return bag(t - 900, 500, 100); });
+    CHECK(!(m.reading().alarms & NO_FLOW));
+
+    m.start({0, 100, 50}, 0);
+    run(m, 0, 600, [](double t) { return bag(t, 200, 250); });
+    CHECK(m.reading().alarms & FAST_FLOW);
+    run(m, 600, 602, [](double t) { return bag(t - 600, 500, 100); });
+    CHECK(!(m.reading().alarms & FAST_FLOW));
+
+    // Out-of-range and non-finite config values are safely clamped.
+    m.configure({99, NAN, NAN});
+    CHECK(m.config().profile == params::PROFILE_COUNT - 1);
+    CHECK(m.config().expected_ml_h == 0.0f);
+    CHECK(m.config().low_ml == params::LOW_ML);
+    m.configure({-5, -10, 1});
+    CHECK(m.config().profile == 0);
+    CHECK(m.config().expected_ml_h == 0.0f);
+    CHECK(m.config().low_ml == params::LOW_ML_FLOOR);
+
     std::printf(failures ? "%d failure(s)\n" : "all monitor tests passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -1,6 +1,5 @@
 Same driver without the diode
 .model Q2N2222 NPN(IS=1e-14 BF=150 VAF=75 CJE=25p CJC=8p)
-.model D4148 D(IS=2.5n RS=0.6 N=1.75 CJO=4p)
 VCC vcc 0 5
 VGPIO gpio 0 PULSE(0 3.3 1m 1u 1u 5m 10m)
 RB gpio base 1k

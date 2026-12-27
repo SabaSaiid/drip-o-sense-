@@ -46,10 +46,13 @@ export function HeroSimulator() {
   function updateRate(val: number) {
     setRateSetting(val);
     if (!devRef.current) return;
-    devRef.current.actualRateMlH = val;
     if (val === 0) devRef.current.blockFlow();
     else if (val > 150) devRef.current.surgeFlow(val / 100);
-    else devRef.current.restoreFlow();
+    else {
+      devRef.current.restoreFlow();
+      devRef.current.actualRateMlH = val;
+      devRef.current.setVolume(devRef.current.volumeMl);
+    }
   }
 
   return (

@@ -4,6 +4,9 @@ services:
     restart: unless-stopped
     volumes:
       - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./certs:/mosquitto/config/certs:ro
+      - ./mosquitto.passwd:/mosquitto/config/passwd:ro
+      - ./mosquitto.acl:/mosquitto/config/acl:ro
       - mosquitto_data:/mosquitto/data
     ports:
       - "127.0.0.1:8883:8883"
@@ -21,9 +24,16 @@ services:
       SIMULATOR_ENABLED: "false"
       COOKIE_SECURE: "true"
       MQTT_URL: "mqtts://mosquitto:8883"
+      MQTT_USERNAME: "${MQTT_USERNAME:?Set MQTT_USERNAME in deploy/.env}"
+      MQTT_PASSWORD: "${MQTT_PASSWORD:?Set MQTT_PASSWORD in deploy/.env}"
+      NODE_EXTRA_CA_CERTS: "/certs/ca.crt"
+      ALLOWED_ORIGIN: "${ALLOWED_ORIGIN:?Set ALLOWED_ORIGIN in deploy/.env}"
+      DEV_ADMIN_PASS: "${DEV_ADMIN_PASS:?Set DEV_ADMIN_PASS in deploy/.env}"
+      DEV_NURSE_PASS: "${DEV_NURSE_PASS:?Set DEV_NURSE_PASS in deploy/.env}"
       DASHBOARD_DIST: "/app/dashboard-dist"
     volumes:
       - hub_data:/data
+      - ./certs/ca.crt:/certs/ca.crt:ro
     depends_on:
       - mosquitto
 
@@ -31,6 +41,7 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports:
+      - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

@@ -20,16 +20,24 @@ export class ApiClientError extends Error {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const { headers, ...rest } = init ?? {};
   const res = await fetch(path, {
     credentials: "include",
+    ...rest,
     headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...init?.headers,
+      ...(rest.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...headers,
     },
-    ...init,
   });
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      throw new ApiClientError(res.status, "INVALID_RESPONSE", `Invalid JSON response (${res.status})`);
+    }
+  }
   if (!res.ok) {
     const errObj = data.error as { code?: string; message?: string } | undefined;
     throw new ApiClientError(
@@ -125,10 +133,16 @@ export const api = {
   adminAudit: () => req<{ entries: AuditLogEntry[] }>("/api/admin/audit"),
 };
 
+let stationAudioCtx: AudioContext | null = null;
+
 /** Subtle synthesized station chime (local browser only). */
 export function playStationChime(severity: "critical" | "warning"): void {
   try {
-    const ctx = new AudioContext();
+    if (!stationAudioCtx || stationAudioCtx.state === "closed") {
+      stationAudioCtx = new AudioContext();
+    }
+    const ctx = stationAudioCtx;
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = severity === "critical" ? "triangle" : "sine";
@@ -137,6 +151,10 @@ export function playStationChime(severity: "critical" | "warning"): void {
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + (severity === "critical" ? 0.35 : 0.2));
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start();
     osc.stop(ctx.currentTime + 0.38);
   } catch {

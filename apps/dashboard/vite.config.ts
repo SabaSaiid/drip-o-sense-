@@ -14,6 +14,7 @@ export default defineConfig(({ mode }) => ({
         globPatterns: ["**/*.{js,css,html,woff2,svg,png,glb}"],
         maximumFileSizeToCacheInBytes: 4_000_000, // the 3D ward model
         runtimeCaching: [],
+        navigateFallbackDenylist: [/^\/api\//, /^\/healthz/, /^\/readyz/, /^\/metrics/, /^\/openapi\.json/],
       },
       manifest: {
         name: "Drip-Sense Ward Station",
@@ -30,10 +31,10 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8080",
+        target: `http://127.0.0.1:${process.env.PORT ?? "8080"}`,
         changeOrigin: true,
       },
-      "/healthz": "http://127.0.0.1:8080",
+      "/healthz": `http://127.0.0.1:${process.env.PORT ?? "8080"}`,
     },
   },
 }));

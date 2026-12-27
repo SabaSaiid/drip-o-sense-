@@ -1,5 +1,5 @@
 import type { DeviceState } from "@drip-sense/contracts";
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 
 export interface IVBagSVGProps {
   volumeMl: number | null;
@@ -57,7 +57,8 @@ export function IVBagSVG({
     ? Math.max(0.45, Math.min(2.6, 140 / Math.max(20, rateMlH!)))
     : 1.8;
 
-  const clipId = `bag-clip-${size}-${Math.round(ratio * 100)}-${state}`;
+  const reactId = useId().replaceAll(":", "");
+  const clipId = `bag-clip-${reactId}`;
 
   return (
     <svg
