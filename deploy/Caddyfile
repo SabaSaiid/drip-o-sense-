@@ -1,0 +1,5 @@
+# Internal ward HTTPS via Caddy self-signed / local CA (no inbound internet required)
+ward.drip-sense.local {
+  tls internal
+  reverse_proxy hub:8080
+}
