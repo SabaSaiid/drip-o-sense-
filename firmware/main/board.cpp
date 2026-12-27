@@ -104,7 +104,7 @@ void init() {
 bool read_grams(float& grams) {
     if (gpio_get_level(pin(PIN_HX_DT))) return false;  // no conversion ready
     last_raw = shift_in();
-    grams = static_cast<float>(last_raw - offset) / CONFIG_DS_COUNTS_PER_GRAM;
+    grams = static_cast<float>(last_raw - offset) * 1000.0f / CONFIG_DS_COUNTS_PER_KG;
     return true;
 }
 
