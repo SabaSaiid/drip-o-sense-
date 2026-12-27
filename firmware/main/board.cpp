@@ -109,10 +109,10 @@ void init() {
 }
 
 bool read_grams(float& grams) {
-    static_assert(CONFIG_DS_COUNTS_PER_GRAM != 0, "CONFIG_DS_COUNTS_PER_GRAM must be non-zero");
+    static_assert(CONFIG_DS_COUNTS_PER_KG != 0, "CONFIG_DS_COUNTS_PER_KG must be non-zero");
     if (gpio_get_level(pin(PIN_HX_DT))) return false;  // no conversion ready
     last_raw = shift_in();
-    grams = static_cast<float>(last_raw - offset) / CONFIG_DS_COUNTS_PER_GRAM;
+    grams = static_cast<float>(last_raw - offset) * 1000.0f / CONFIG_DS_COUNTS_PER_KG;
     return true;
 }
 

@@ -1,0 +1,5 @@
+# For the Wokwi VS Code extension or wokwi-cli, after `make wokwi`.
+[wokwi]
+version = 1
+firmware = "../build/fw-wokwi/drip_sense_wokwi.bin"
+elf = "../build/fw-wokwi/drip_sense.elf"

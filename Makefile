@@ -4,7 +4,7 @@ BLENDER ?= blender
 IDF_PATH ?= $(HOME)/esp/esp-idf
 
 .DEFAULT_GOAL := help
-.PHONY: help install params test sims cad renders video dashboard firmware qemu report deck demo all
+.PHONY: help install params test sims cad renders video dashboard firmware qemu wokwi report deck demo all
 
 help: ## Show this help
 	@grep -E '^[a-z]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -50,6 +50,9 @@ firmware: params ## Build for ESP32
 
 qemu: params ## Boot the firmware in Espressif QEMU
 	. $(IDF_PATH)/export.sh && $(PY) sim/qemu_run.py
+
+wokwi: params ## One flash image for the Wokwi simulator (see wokwi/README.md)
+	. $(IDF_PATH)/export.sh && idf.py -C firmware -B build/fw-wokwi -D SDKCONFIG=$(CURDIR)/build/fw-wokwi/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wokwi" build && cd build/fw-wokwi && esptool.py --chip esp32 merge_bin -o drip_sense_wokwi.bin @flash_args && cp drip_sense_wokwi.bin $(CURDIR)/wokwi/
 
 report: sims ## Write docs/RESULTS.md from results/*.json
 	$(PY) tools/report.py

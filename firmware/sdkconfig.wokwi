@@ -1,0 +1,2 @@
+# Wokwi's 5 kg HX711 part reports 0 to 2100 counts for 0 to 5 kg.
+CONFIG_DS_COUNTS_PER_KG=420
