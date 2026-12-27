@@ -1,13 +1,14 @@
 # 3D concept model
 
-![Assembled](../docs/assets/render-assembled.png)
-![Exploded](../docs/assets/render-exploded.png)
+![Exploded](../docs/assets/renders/exploded.png)
 
-- [assembly.stl](cad/assembly.stl): rotate it in GitHub's viewer
-- [cad/print/](cad/print): case body, lid and hooks
-- Regenerate: `python3 cad/generate.py`
+- [assembly.stl](cad/assembly.stl): rotate it in GitHub's viewer. `assembly.step` is the CAD exchange file.
+- [cad/print/](cad/print): case body and lid
+- [general_arrangement.dxf](cad/general_arrangement.dxf): front and side views
+- Regenerate: `make cad` (build123d, dimensions in `design/params.json`)
 
-Monitor-only version: no clamp. The bag hangs from the load cell's free end, so the case carries none of its weight.
+The weight goes pole hook, metal spine, load cell, bag link, bag hook. The printed case carries none of it.
+Hooks and spine must be metal.
 
-**Concept only.** Dimensions are nominal, nothing has been printed or fitted, fasteners and charging port are not
-modelled, and the printed hooks must not carry a real bag: use metal hooks.
+**Concept only.** Dimensions are nominal, nothing has been printed or fitted, and fasteners and the charging port are
+not modelled.
