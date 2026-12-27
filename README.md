@@ -1,68 +1,135 @@
-# Drip-Sense
+<div align="center">
 
-**A clip-on monitor that tells the ward when an IV bag is about to run out.**
+<img src="docs/assets/banner.jpg" alt="Drip-Sense: exploded render of the monitor" width="100%">
 
-![Concept: a load cell weighs the IV bag, an ESP32 sends the reading, and an actuator can clamp the line](docs/assets/concept.jpg)
+<br>
+
+[![CI](https://github.com/sinhaaditya5/drip-o-sense-/actions/workflows/ci.yml/badge.svg)](https://github.com/sinhaaditya5/drip-o-sense-/actions/workflows/ci.yml)
+![Status](https://img.shields.io/badge/status-unvalidated%20prototype-b3261e)
+![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5-e7352c)
+![Node](https://img.shields.io/badge/node-24-339933)
+![Python](https://img.shields.io/badge/python-3.12-3776AB)
+
+**A clip-on monitor that tells the ward when an IV bag is about to run out.**<br>
+Firmware, ward hub, 3D web app, parametric CAD and open-source simulations, from one set of parameters.
+
+[Quickstart](#quickstart) ·
+[Results](#results-at-a-glance) ·
+[Gallery](#gallery) ·
+[Architecture](#architecture) ·
+[Deliverables](#deliverables) ·
+[Roadmap](#roadmap)
+
+</div>
+
+---
 
 > [!WARNING]
-> **Early concept. Not a medical device.** Nothing here has been built, tested, certified or approved.
-> Do not use it on a patient.
+> **Not a medical device.** No hardware has been built or tested. Every result here is simulated.
+> Do not use it on a patient, and do not rely on it instead of checking drips.
 
-The images are AI-generated concept art (NotebookLM), not product photos. The slide above also shows a cloud link and an
-automatic clamp; the [first version](#first-version-mvp) deliberately does neither.
+## Overview
 
-## The problem
-
-Gravity IV drips are checked by eye. On a busy ward a bag can run dry unnoticed, the line can stop flowing, and staff
-spend time walking round to look. How often this happens in our target hospitals, and what they would pay to fix it,
-is **not yet known**. Finding out is the first task.
-
-## Who it is for
-
-- **First:** private hospitals and nursing homes in India with general wards that run gravity drips.
-- **Later:** day-care infusion centres, home-care providers and veterinary clinics.
-
-## How it works
+Gravity IV drips are checked by eye. A bag can run dry or stop without anyone noticing. How often this happens in our
+target hospitals, and what they would pay to fix it, is **not yet known**.
 
 The bag hangs from a load cell. The device turns weight change into remaining volume, flow rate and time to empty,
 shows it locally, sounds a buzzer, and reports to a screen at the nursing station.
 
+| Part | What is here |
+|---|---|
+| [`firmware/`](firmware) | ESP32 application; alarm logic in plain C++ with host tests |
+| [`hub/`](hub) | Ward service: MQTT, SQLite, logins, live events, append-only audit log |
+| [`dashboard/`](dashboard) | 3D web app: live ward, exploded device, bed list, history, demo mode |
+| [`hardware/`](hardware) | build123d CAD, STEP, STL, drawing |
+| [`blender/`](blender) | Renders and animation |
+| [`sim/`](sim) | Drip and sensor model, ward, ngspice, CalculiX, QEMU, end to end |
+
+## Results at a glance
+
+All **simulated**. Full tables and method: [docs/RESULTS.md](docs/RESULTS.md).
+
+| Test | Result |
+|---|---|
+| Volume error after 10 minutes, 10 to 250 mL/h | under 1 mL |
+| Rate error, 95th percentile, 50 mL/h and above | 2.2 % or less |
+| Nearly-empty alarm, 100 runs | none missed |
+| 10 beds for 72 hours | 0 of 136 empty alarms missed; 39 blocked lines detected; 0 false alarms |
+| Time to flag a blocked line | about 2 minutes at 100 mL/h, **6 minutes at 20 mL/h** |
+| Firmware in QEMU; devices to broker to hub | pass |
+| Load path at 5 kg | lowest safety factor 4.6 (metal spine) |
+| 3.3 V rail at 3.2 V cell | **drops to 2.9 V**: cut off earlier |
+
+A model that passes its own targets is not proof. The noise and drift values are assumptions until measured.
+
+## Gallery
+
+| In use | Exploded | Inside |
+|:--:|:--:|:--:|
+| <img src="docs/assets/renders/in_use.png" alt="Render of the monitor between a pole and an IV bag" width="100%"> | <img src="docs/assets/renders/exploded.png" alt="Exploded render of the parts" width="100%"> | <img src="docs/assets/renders/inside.png" alt="Render with the lid removed" width="100%"> |
+
+| 3D ward (demo data) | Device viewer |
+|:--:|:--:|
+| <img src="docs/assets/app/ward.jpg" alt="3D ward view with bed list" width="100%"> | <img src="docs/assets/app/device.jpg" alt="Exploded 3D device in the web app" width="100%"> |
+
+| Turntable | One simulated bag |
+|:--:|:--:|
+| <img src="docs/assets/turntable.gif" alt="Turntable animation" width="100%"> | <img src="docs/assets/charts/fig_run.png" alt="Simulated volume, rate and flags for one bag" width="100%"> |
+
+## Architecture
+
 ```mermaid
 flowchart LR
-  B[IV bag] --> L[Load cell + HX711] --> E[ESP32]
-  E --> O[OLED, LEDs, buzzer]
-  E -- ward Wi-Fi, MQTT --> H[Local hub]
-  H --> D[Nursing station dashboard]
+  subgraph Bed
+    L[Load cell + HX711] --> E[ESP32]
+    E --> A[OLED, LEDs, buzzer]
+  end
+  subgraph Ward
+    M[Mosquitto] --> S[Hub] --> DB[(SQLite)]
+    S --> W[3D web app]
+  end
+  E -- MQTT/TLS --> M
 ```
 
-The device alarms on its own. The network only adds a central view, so losing Wi-Fi or internet never silences it.
+The device alarms on its own. The network only adds a central view, so losing Wi-Fi never silences it.
 
-## First version (MVP)
+```mermaid
+flowchart LR
+  P[design/params.json] --> F[firmware] & C[CAD] & S[simulations]
+  C --> B[Blender] & W[web viewer] & FEM[CalculiX]
+  F --> S --> R[results/] --> D[report, deck]
+```
 
-| In | Out, for now |
-|---|---|
-| Remaining volume, flow rate, time to empty | Automatic tube clamp |
-| Alerts: nearly empty, flow stopped, flow too fast, device offline | Cloud service and mobile app |
-| Local buzzer and display, battery backup | AI or machine learning |
-| Nursing station dashboard for 5 to 10 beds, event log | Hospital record integration, patient data |
+## Quickstart
 
-**Why no clamp yet?** Stopping a drip can harm a patient: some drugs must not be interrupted, and a still line can block.
-A hobby servo also does nothing useful when power fails. The clamp turns a monitor into a controller, with a much heavier
-safety and approval burden. It comes back only with a fail-safe design and clinical input.
+```bash
+git clone https://github.com/sinhaaditya5/drip-o-sense-.git
+cd drip-o-sense-
+make install    # Python and Node dependencies (needs uv and Node 24)
+make test       # firmware core, hub, dashboard
+make demo       # then open http://localhost:4173/?demo
+```
+
+| Command | Does | Needs |
+|---|---|---|
+| `make sims` | Accuracy, ward, end to end, circuit, structure | mosquitto, ngspice, CalculiX (`ccx`) |
+| `make firmware` · `make qemu` | Build and emulate the ESP32 | ESP-IDF 5.5, `qemu-xtensa` |
+| `make cad` · `make renders` | CAD, Blender stills and GIF | Blender 5.x, ffmpeg |
+| `make report` · `make deck` · `make video` | Results, investor deck, demo video | |
+
+To run the ward for real: start Mosquitto, then in `hub/` run
+`DS_PASSWORD=<your password> npm run add-user -- <name> admin` and `npm start`. Build the dashboard first; the hub
+serves it at `http://127.0.0.1:8080`. Beds and devices are added through `/api/admin`; there is no screen for it yet.
 
 ## Hardware
-
-![Exploded view: hook, load cell, circuit board, clamp mechanism](docs/assets/exploded-view.jpg)
-
-![Block diagram: load cell and HX711 into ESP32, driving servo, OLED and buzzer](docs/assets/hardware-blocks.jpg)
 
 | Part | Choice | Pin |
 |---|---|---|
 | Controller | ESP32-WROOM-32 | |
 | Weight sensing | 5 kg load cell, HX711 | DT 19, SCK 18 |
-| Display | I2C OLED | SDA 21, SCL 22 |
-| Alerts | Active buzzer, LEDs | 25, 26, 27 |
-| Clamp (not in MVP) | Servo | 23 |
+| Display | I2C OLED, SSD1306 | SDA 21, SCL 22 |
+| Buzzer, LEDs | Active buzzer via NPN and flyback diode | 25, 26, 27 |
+| Button, battery sense | | 33, 34 |
 
 ### Fix these before wiring anything
 
@@ -70,66 +137,67 @@ The original concept deck has errors. Do not build from its schematics.
 
 | Problem | Effect | Fix |
 |---|---|---|
-| Buzzer transistor collector is tied to VCC, buzzer sits across the supply | Buzzer always on; transistor shorts the supply when switched | Buzzer between VCC and collector; emitter to ground |
-| Servo capacitors connect to the PWM signal line | Signal is destroyed | Capacitors between servo VCC and ground only |
-| MP1584 is a step-down converter fed from 5 V through a diode | It cannot produce a 5 V rail | Use a higher input voltage, or a boost or charger/power-path design |
-| AMS1117 has little headroom from about 4.6 V | Resets when Wi-Fi draws current | Low-dropout regulator |
+| Buzzer transistor collector tied to VCC, buzzer across the supply | Buzzer always on; transistor shorts the supply | Buzzer between VCC and collector; emitter to ground |
+| Servo capacitors on the PWM line | Signal destroyed | Capacitors between servo VCC and ground only |
+| MP1584 step-down fed from 5 V through a diode | Cannot produce a 5 V rail | Higher input, or a boost or power-path design |
+| AMS1117 with little headroom | May reset when Wi-Fi draws current | Low-dropout regulator |
 | Bill of materials says about ₹2,800 | Listed items add to ₹1,850 and omit the display | Reprice from supplier quotes |
 
-## Competition
+**No automatic clamp.** Stopping a drip can harm a patient, and a clamp makes this a controller with a much heavier
+approval burden.
 
-This market already has products. Listed prices are old or seller-quoted and need checking.
+## Deliverables
 
-| Product | Method | Price seen |
-|---|---|---|
-| [Dripo](https://www.indiamart.com/proddetail/dripo-smart-infusion-monitor-23397459973.html) (Evelabs, Kerala) | Drop counter | ₹11,000 to ₹20,000 |
-| [Accuflow](https://www.indiamart.com/proddetail/accuflow-drip-monitor-2851226703012.html) | Wi-Fi monitor | ₹25,000 |
-| [DipDop](https://dipdopsmartcare.com/pages/buy-now) | Wi-Fi and Bluetooth monitor | ₹15,000 plus tax |
-| [DripAssist](https://www.shiftlabs.com/dripassist-for-global-health) (Shift Labs, US) | Drip rate monitor, maker states FDA cleared | not checked |
-
-Weight-and-ESP32 drip monitors are also a common student project, so the idea alone is not a moat. A possible edge is
-a much cheaper device that works with any drip set, plus a ward-level view that works offline. That is a hypothesis.
-
-## Business model (unvalidated)
-
-- Sell the device, then charge a yearly fee per bed for the dashboard, calibration and replacement.
-- Price to be set after hospital interviews. It has to sit clearly below the listings above.
-- Sell directly to a few local hospitals first; use distributors only once the product is licensed.
+| File | What it is |
+|---|---|
+| [Investor deck](deliverables/drip_sense_deck.pptx) | 10 slides; add your team details |
+| [Demo video](deliverables/drip_sense_demo.mp4) | 30 seconds, captioned, silent |
+| [STEP assembly](hardware/cad/assembly.step) · [drawing](hardware/cad/general_arrangement.dxf) | CAD exchange files |
+| [Blender scene](blender/drip_sense.blend) | Source of the renders |
+| [Results](docs/RESULTS.md) | Every simulated result and what it changed |
 
 ## Roadmap
 
-Times are planning guesses for one developer working full time. Regulatory and hospital timelines are outside their control.
+| Phase | Done when | State |
+|---|---|---|
+| 1. Prove it | Accuracy measured; 2 hospitals want a pilot | Software ready. **No hardware, no interviews yet** |
+| 2. Ward prototype | 5 units run 72 hours with no missed empty-bag alarm | Software and CAD ready. No PCB or units |
+| 3. Supervised pilot | Pilot report with missed and false alarm rates | Not started |
+| 4. Licensing and sales | Licence granted, first paid installation | [Planned](docs/PHASE_4_PLAN.md) |
 
-| Phase | Build | Done when | Time |
-|---|---|---|---|
-| 1. Prove it | 10+ nurse and buyer interviews; breadboard; calibration and flow-rate tests with water | Error measured across flow rates, bumps and temperature, against targets written down beforehand; at least 2 hospitals want a pilot | 4 to 6 weeks |
-| 2. Ward prototype | Corrected PCB, enclosure, battery, firmware, hub, dashboard | 5 units run 72 hours each with no missed empty-bag alarm on water | 8 to 10 weeks |
-| 3. Supervised pilot | Fault injection, device security, over-the-air updates, pilot under ethics approval beside normal nursing checks | Pilot report with missed and false alarm rates | 3 to 6 months |
-| 4. Licensing and sales | Quality system (ISO 13485), electrical safety and EMC testing, CDSCO licence, manufacturing partner | Licence granted, first paid installation | 12 months or more |
+India: secondary sources list an electronic gravity-infusion monitor as **Class C** under the Medical Device Rules 2017.
+Confirm with CDSCO and a consultant.
 
-## Regulation
+## Competition and business
 
-- India: secondary sources list an electronic monitor for gravity flow infusion as **Class C** under the Medical Device
-  Rules 2017. Confirm against the official CDSCO list and with a consultant.
-- US: the same category is [21 CFR 880.2420](https://www.law.cornell.edu/cfr/text/21/880.2420), Class II.
-- A clamping version is an infusion controller, covered by IEC 60601-2-24.
+Products already exist: [Dripo](https://www.indiamart.com/proddetail/dripo-smart-infusion-monitor-23397459973.html),
+[Accuflow](https://www.indiamart.com/proddetail/accuflow-drip-monitor-2851226703012.html),
+[DipDop](https://dipdopsmartcare.com/pages/buy-now), [DripAssist](https://www.shiftlabs.com/dripassist-for-global-health).
+Weight-and-ESP32 monitors are a common student project, so the idea is not a moat. A much cheaper device with an
+offline ward view is a hypothesis. See [competitors](docs/COMPETITOR_ANALYSIS.md) and
+[business model](docs/BUSINESS_MODEL.md).
 
-## 3D design
+## Open questions
 
-![3D concept: assembled monitor](docs/assets/render-assembled.png)
+1. What are the real noise, creep and temperature drift of the chosen load cell?
+2. What happens when tubing is tugged or a hand rests on the bag?
+3. Is 6 minutes to flag a blocked slow drip acceptable to nurses?
+4. How often do bags run dry in target wards, and who would pay?
+5. How long does the battery last with Wi-Fi on?
 
-![3D concept: exploded view](docs/assets/render-exploded.png)
+## Claims boundary
 
-Rotate the [3D model](hardware/cad/assembly.stl) on GitHub, or see the [hardware notes](hardware/README.md).
+| Shown | **Not** claimed |
+|---|---|
+| Alarm logic behaves as designed on modelled signals | Accuracy on a real bag |
+| Firmware boots and alarms in an emulator | That it runs on the physical board |
+| Load path has margin in a simplified analysis | That it is safe to hang over a patient |
+| Ward software works end to end on one computer | Clinical benefit, safety or approval |
 
 ## Documents
 
 [Product](docs/PRD.md) · [MVP scope](docs/MVP_SCOPE.md) · [Technical](docs/TRD.md) ·
 [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [API](docs/API.md) ·
-[AI](docs/AI_ARCHITECTURE.md) · [Coding models](docs/AI_MODEL_STRATEGY.md) · [Security](docs/SECURITY.md) ·
-[Plan](docs/DEVELOPMENT_PLAN.md) · [Business](docs/BUSINESS_MODEL.md) · [Competitors](docs/COMPETITOR_ANALYSIS.md) ·
-[Migration](docs/MIGRATION.md)
+[Security](docs/SECURITY.md) · [Plan](docs/DEVELOPMENT_PLAN.md) · [Phase 4](docs/PHASE_4_PLAN.md)
 
-## Status
-
-Concept stage. No product code, firmware or built hardware yet. No licence chosen, so all rights are reserved.
+No licence chosen yet, so all rights are reserved.
