@@ -14,6 +14,7 @@ import {
   BarChart3,
   Battery,
   Bell,
+  Box,
   Grid,
   LogOut,
   Map as MapIcon,
@@ -29,7 +30,7 @@ import {
   WifiOff,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { ApiClientError, api, playStationChime } from "./api.js";
 import { AdminView } from "./components/AdminView.js";
 import { AlarmsView } from "./components/AlarmsView.js";
@@ -37,6 +38,8 @@ import { AnalyticsView } from "./components/AnalyticsView.js";
 import { BedDetailDrawer } from "./components/BedDetailDrawer.js";
 import { WardFloorplan } from "./components/WardFloorplan.js";
 import { useUiStore } from "./store.js";
+
+const Ward3D = lazy(() => import("./components/Ward3D.js"));
 
 function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [username, setUsername] = useState("nurse");
@@ -528,6 +531,7 @@ export function App() {
                 </div>
                 <div className="flex rounded-lg border border-[var(--ds-border)] bg-[var(--ds-surface)] p-0.5">
                   {[
+                    { id: "3d", icon: Box, title: "3D ward" },
                     { id: "cards", icon: Grid, title: "Priority cards" },
                     { id: "table", icon: Table2, title: "Compact matrix" },
                     { id: "floorplan", icon: MapIcon, title: "Ward floorplan" },
@@ -551,6 +555,17 @@ export function App() {
                 </div>
               </div>
             </div>
+
+            {ui.viewMode === "3d" && (
+              <Suspense fallback={<div className="ds-card p-10 text-center text-sm text-[var(--ds-text-muted)]">Loading 3D ward…</div>}>
+                <Ward3D
+                  beds={sortedBeds}
+                  selectedId={ui.selectedBedId}
+                  nightMode={ui.nightMode}
+                  onSelect={(id) => ui.setSelectedBedId(id)}
+                />
+              </Suspense>
+            )}
 
             {ui.viewMode === "cards" && (
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
