@@ -4,3 +4,10 @@
 node_modules/
 build/
 __pycache__/
+.venv/
+dist/
+hardware/cad/out/
+*.blend1
+*.db
+*.db-*
+results/qemu.log
