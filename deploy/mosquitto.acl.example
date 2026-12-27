@@ -1,0 +1,12 @@
+# Example Mosquitto per-device ACL (docs/API.md & docs/SECURITY.md)
+# Each device can ONLY publish/subscribe within its own serial namespace.
+pattern write ds/%u/state
+pattern write ds/%u/alarm
+pattern write ds/%u/status
+pattern read  ds/%u/config
+
+user hub_service
+topic read  ds/+/state
+topic read  ds/+/alarm
+topic read  ds/+/status
+topic write ds/+/config

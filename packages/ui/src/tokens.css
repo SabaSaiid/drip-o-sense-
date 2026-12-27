@@ -1,0 +1,99 @@
+/* Drip-Sense Clinical Design Tokens — Light (Day Shift) & Dark (Night Shift) */
+:root {
+  --ds-bg: #f4f7fb;
+  --ds-surface: #ffffff;
+  --ds-surface-muted: #edf2f7;
+  --ds-border: #d9e2ec;
+  --ds-border-strong: #bcccdc;
+  --ds-text: #102a43;
+  --ds-text-muted: #486581;
+  --ds-text-subtle: #627d98;
+  --ds-accent: #0b6e99;
+  --ds-accent-hover: #085678;
+  --ds-accent-soft: #e0f2fe;
+
+  --ds-ok: #0f766e;
+  --ds-ok-soft: #ccfbf1;
+  --ds-warn: #b45309;
+  --ds-warn-soft: #fef3c7;
+  --ds-warn-border: #f59e0b;
+  --ds-crit: #b91c1c;
+  --ds-crit-soft: #fee2e2;
+  --ds-crit-border: #ef4444;
+  --ds-disturbed: #5b21b6;
+  --ds-disturbed-soft: #ede9fe;
+  --ds-offline: #475569;
+  --ds-offline-soft: #e2e8f0;
+}
+
+.dark,
+[data-theme="night"] {
+  --ds-bg: #080d14;
+  --ds-surface: #0f1724;
+  --ds-surface-muted: #162235;
+  --ds-border: #22324a;
+  --ds-border-strong: #324869;
+  --ds-text: #f0f4f8;
+  --ds-text-muted: #9fb3c8;
+  --ds-text-subtle: #7b93ad;
+  --ds-accent: #38bdf8;
+  --ds-accent-hover: #7dd3fc;
+  --ds-accent-soft: #0c2c42;
+
+  --ds-ok: #2dd4bf;
+  --ds-ok-soft: #0d2f2e;
+  --ds-warn: #fbbf24;
+  --ds-warn-soft: #352509;
+  --ds-warn-border: #f59e0b;
+  --ds-crit: #f87171;
+  --ds-crit-soft: #3a1216;
+  --ds-crit-border: #ef4444;
+  --ds-disturbed: #c4b5fd;
+  --ds-disturbed-soft: #251944;
+  --ds-offline: #94a3b8;
+  --ds-offline-soft: #1a2433;
+}
+
+.ds-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ds-drip {
+  0% {
+    transform: translateY(0);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translateY(20px);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+.ds-drip-drop {
+  animation: ds-drip var(--ds-drip-period, 1.4s) ease-in infinite;
+}
+
+@keyframes ds-alert-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0);
+  }
+}
+
+.ds-crit-pulse {
+  animation: ds-alert-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-drip-drop,
+  .ds-crit-pulse {
+    animation: none;
+  }
+}

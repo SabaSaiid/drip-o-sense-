@@ -1,0 +1,27 @@
+@import "tailwindcss";
+@import "@drip-sense/ui/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--ds-bg);
+    color: var(--ds-text);
+    font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+    margin: 0;
+  }
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.site-card {
+  background-color: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 1rem;
+}

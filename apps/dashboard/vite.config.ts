@@ -1,0 +1,37 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { VitePWA } from "vite-plugin-pwa";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: "autoUpdate",
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,woff2,svg,png}"],
+        runtimeCaching: [],
+      },
+      manifest: {
+        name: "Drip-Sense Ward Station",
+        short_name: "Drip-Sense",
+        description: "Offline-first gravity IV monitor nursing station dashboard (prototype)",
+        theme_color: "#0b6e99",
+        background_color: "#080d14",
+        display: "standalone",
+        icons: [],
+      },
+    }),
+  ],
+  server: {
+    port: 5173,
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:8080",
+        changeOrigin: true,
+      },
+      "/healthz": "http://127.0.0.1:8080",
+    },
+  },
+});

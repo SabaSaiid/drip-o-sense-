@@ -1,0 +1,44 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto_data:/mosquitto/data
+    ports:
+      - "127.0.0.1:8883:8883"
+
+  hub:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.hub
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      HOST: "0.0.0.0"
+      DATABASE_PATH: "/data/drip-sense.db"
+      INGEST_MODE: "mqtt"
+      SIMULATOR_ENABLED: "false"
+      COOKIE_SECURE: "true"
+      MQTT_URL: "mqtts://mosquitto:8883"
+      DASHBOARD_DIST: "/app/dashboard-dist"
+    volumes:
+      - hub_data:/data
+    depends_on:
+      - mosquitto
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - hub
+
+volumes:
+  mosquitto_data:
+  hub_data:
+  caddy_data:

@@ -45,6 +45,12 @@ shows it locally, sounds a buzzer, and reports to a screen at the nursing statio
 | [`blender/`](blender) | Renders and animation |
 | [`sim/`](sim) | Drip and sensor model, ward, ngspice, CalculiX, QEMU, end to end |
 
+## Second implementation in this repo
+
+`apps/`, `packages/`, `deploy/` and `start.sh` hold a separate TypeScript monorepo with its own hub, dashboard,
+simulator and showcase website. Run it with `./start.sh`. It overlaps with `hub/` and `dashboard/` above, and the
+team has not yet chosen which to keep.
+
 ## Results at a glance
 
 All **simulated**. Full tables and method: [docs/RESULTS.md](docs/RESULTS.md).
@@ -199,5 +205,16 @@ offline ward view is a hypothesis. See [competitors](docs/COMPETITOR_ANALYSIS.md
 [Product](docs/PRD.md) · [MVP scope](docs/MVP_SCOPE.md) · [Technical](docs/TRD.md) ·
 [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Database](docs/DATABASE.md) · [API](docs/API.md) ·
 [Security](docs/SECURITY.md) · [Plan](docs/DEVELOPMENT_PLAN.md) · [Phase 4](docs/PHASE_4_PLAN.md)
+
+## Team
+
+**Team Square** · Team Lead: Saba Saeed
+
+| Name | Email |
+|---|---|
+| Saba Saeed | sabasaid726@gmail.com |
+| Aditya | kraditya9241@gmail.com |
+| Pritam Singh | pritamsingh.unstoppable@gmail.com |
+| Salman Khurshid | salmanksd1@gmail.com |
 
 No licence chosen yet, so all rights are reserved.

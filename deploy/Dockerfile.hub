@@ -1,0 +1,23 @@
+FROM node:24-slim AS builder
+WORKDIR /app
+COPY package.json turbo.json tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/hub ./apps/hub
+COPY apps/dashboard ./apps/dashboard
+RUN npm install --workspaces --include-workspace-root
+RUN npm --workspace @drip-sense/contracts run build \
+ && npm --workspace @drip-sense/sim-core run build \
+ && npm --workspace @drip-sense/ui run build \
+ && npm --workspace @drip-sense/hub run build \
+ && npm --workspace @drip-sense/dashboard run build
+
+FROM node:24-slim
+WORKDIR /app
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/hub/dist ./apps/hub/dist
+COPY --from=builder /app/apps/hub/migrations ./apps/hub/migrations
+COPY --from=builder /app/apps/hub/package.json ./apps/hub/package.json
+COPY --from=builder /app/apps/dashboard/dist ./dashboard-dist
+CMD ["node", "apps/hub/dist/server.js"]
