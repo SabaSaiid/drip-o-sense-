@@ -12,6 +12,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,woff2,svg,png}"],
         runtimeCaching: [],
+        navigateFallbackDenylist: [/^\/api\//, /^\/healthz/, /^\/readyz/, /^\/metrics/, /^\/openapi\.json/],
       },
       manifest: {
         name: "Drip-Sense Ward Station",
@@ -28,10 +29,10 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8080",
+        target: `http://127.0.0.1:${process.env.PORT ?? "8080"}`,
         changeOrigin: true,
       },
-      "/healthz": "http://127.0.0.1:8080",
+      "/healthz": `http://127.0.0.1:${process.env.PORT ?? "8080"}`,
     },
   },
 });

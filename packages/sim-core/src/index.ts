@@ -18,8 +18,12 @@ export function estimateFlowRateMlH(
   samples: readonly SamplePoint[],
 ): number | null {
   if (samples.length < 3) return null;
-  const first = samples[0]!;
-  const last = samples[samples.length - 1]!;
+  for (const s of samples) {
+    if (!Number.isFinite(s.atMs) || !Number.isFinite(s.volumeMl)) return null;
+  }
+  const ordered = [...samples].sort((a, b) => a.atMs - b.atMs);
+  const first = ordered[0]!;
+  const last = ordered[ordered.length - 1]!;
   const spanSec = (last.atMs - first.atMs) / 1000;
   if (spanSec < 10) return null;
 
@@ -27,9 +31,9 @@ export function estimateFlowRateMlH(
   let sumV = 0;
   let sumTT = 0;
   let sumTV = 0;
-  const n = samples.length;
+  const n = ordered.length;
 
-  for (const s of samples) {
+  for (const s of ordered) {
     const tH = (s.atMs - first.atMs) / 3_600_000;
     sumT += tH;
     sumV += s.volumeMl;
@@ -42,6 +46,7 @@ export function estimateFlowRateMlH(
 
   const slope = (n * sumTV - sumT * sumV) / denom;
   const outflowMlH = -slope;
+  if (!Number.isFinite(outflowMlH)) return null;
   return outflowMlH <= 1 ? 0 : Math.round(outflowMlH * 10) / 10;
 }
 
@@ -56,6 +61,7 @@ export interface AlarmEvalInput {
   lowMlThreshold?: number;
   noFlowDurationMs: number;
   fastFlowDurationMs: number;
+  previousAlarms?: ReadonlySet<AlarmType>;
 }
 
 export interface AlarmEvalResult {
@@ -63,24 +69,33 @@ export interface AlarmEvalResult {
   activeAlarms: AlarmType[];
 }
 
+const EMPTY_CLEAR_ML = 5;
+const BATTERY_CLEAR_PCT = 20;
+
 /**
  * Pure deterministic alarm rule evaluation (docs/TRD.md).
  * Bedside firmware mirrors these exact thresholds without AI/ML.
  */
 export function evaluateAlarms(input: AlarmEvalInput): AlarmEvalResult {
   const active = new Set<AlarmType>();
+  const prev = input.previousAlarms;
   const lowMl = Math.max(20, input.lowMlThreshold ?? 50);
+  const badReading =
+    input.sensorFault ||
+    !Number.isFinite(input.volumeMl) ||
+    !Number.isFinite(input.battery);
 
-  if (input.sensorFault) {
+  if (badReading) {
     active.add("sensor_fault");
   }
-  if (input.battery <= 15) {
+  const batteryThreshold = prev?.has("low_battery") ? BATTERY_CLEAR_PCT : 15;
+  if (Number.isFinite(input.battery) && input.battery <= batteryThreshold) {
     active.add("low_battery");
   }
 
   if (!input.activeInfusion) {
     return {
-      state: input.sensorFault ? "sensor_fault" : "idle",
+      state: badReading ? "sensor_fault" : "idle",
       activeAlarms: Array.from(active),
     };
   }
@@ -89,11 +104,15 @@ export function evaluateAlarms(input: AlarmEvalInput): AlarmEvalResult {
     active.add("disturbed");
   }
 
-  if (input.volumeMl <= 20) {
-    active.add("nearly_empty");
-    active.add("nearly_empty_critical");
-  } else if (input.volumeMl <= lowMl) {
-    active.add("nearly_empty");
+  if (!badReading) {
+    const critThreshold = prev?.has("nearly_empty_critical") ? 20 + EMPTY_CLEAR_ML : 20;
+    const lowThreshold = prev?.has("nearly_empty") ? lowMl + EMPTY_CLEAR_ML : lowMl;
+    if (input.volumeMl <= critThreshold) {
+      active.add("nearly_empty");
+      active.add("nearly_empty_critical");
+    } else if (input.volumeMl <= lowThreshold) {
+      active.add("nearly_empty");
+    }
   }
 
   // No-flow period scales inversely with expected rate, clamped to [2m, 10m]
@@ -103,7 +122,7 @@ export function evaluateAlarms(input: AlarmEvalInput): AlarmEvalResult {
     Math.max(120_000, Math.round((20 / Math.max(20, baseExpected)) * 600_000)),
   );
   if (
-    !input.sensorFault &&
+    !badReading &&
     !input.disturbed &&
     input.volumeMl > 5 &&
     input.noFlowDurationMs >= noFlowWindowMs
@@ -112,7 +131,7 @@ export function evaluateAlarms(input: AlarmEvalInput): AlarmEvalResult {
   }
 
   if (
-    !input.sensorFault &&
+    !badReading &&
     !input.disturbed &&
     input.expectedMlH !== null &&
     input.rateMlH !== null &&
@@ -155,6 +174,7 @@ export interface SimDeviceConfig {
   battery?: number;
   online?: boolean;
   activeInfusion?: boolean;
+  initialSeq?: number;
 }
 
 export interface SimTickOutput {
@@ -195,6 +215,7 @@ export class SimulatedDripDevice {
     this.battery = cfg.battery ?? 84;
     this.online = cfg.online ?? true;
     this.activeInfusion = cfg.activeInfusion ?? true;
+    this.alarmSeq = cfg.initialSeq ?? 0;
     this.rng = createRng(seed);
     this.simTimeMs = nowMs;
     this.seedWindow();
@@ -202,7 +223,10 @@ export class SimulatedDripDevice {
 
   private seedWindow(): void {
     this.samples = [];
-    if (!this.activeInfusion) return;
+    if (!this.activeInfusion || (this.actualRateMlH > 0 && this.volumeMl >= this.nominalMl)) {
+      this.lastRateMlH = null;
+      return;
+    }
     const stepMs = 15_000;
     const count = 8;
     for (let i = count; i >= 1; i--) {
@@ -325,25 +349,27 @@ export class SimulatedDripDevice {
       }
 
       const fitted = estimateFlowRateMlH(this.samples);
-      this.lastRateMlH = fitted;
+      this.lastRateMlH = fitted !== null ? Math.min(2000, Math.max(0, fitted)) : null;
 
-      if (fitted !== null && fitted <= 2 && this.volumeMl > 5) {
-        this.noFlowDurationMs += dtMs;
-      } else if (this.actualRateMlH > 2) {
-        this.noFlowDurationMs = 0;
-      }
+      if (this.disturbedRemainingMs === 0) {
+        if (this.lastRateMlH !== null && this.lastRateMlH <= 2 && this.volumeMl > 5) {
+          this.noFlowDurationMs += dtMs;
+        } else if (this.actualRateMlH > 2) {
+          this.noFlowDurationMs = 0;
+        }
 
-      if (
-        this.expectedMlH !== null &&
-        fitted !== null &&
-        fitted > this.expectedMlH * 1.5
-      ) {
-        this.fastFlowDurationMs += dtMs;
-      } else if (
-        this.expectedMlH === null ||
-        this.actualRateMlH <= this.expectedMlH * 1.5
-      ) {
-        this.fastFlowDurationMs = 0;
+        if (
+          this.expectedMlH !== null &&
+          this.lastRateMlH !== null &&
+          this.lastRateMlH > this.expectedMlH * 1.5
+        ) {
+          this.fastFlowDurationMs += dtMs;
+        } else if (
+          this.expectedMlH === null ||
+          this.actualRateMlH <= this.expectedMlH * 1.5
+        ) {
+          this.fastFlowDurationMs = 0;
+        }
       }
     }
 
@@ -357,6 +383,7 @@ export class SimulatedDripDevice {
       activeInfusion: this.activeInfusion,
       noFlowDurationMs: this.noFlowDurationMs,
       fastFlowDurationMs: this.fastFlowDurationMs,
+      previousAlarms: this.activeAlarmSet,
     });
 
     this.lastState = evalResult.state;
@@ -389,7 +416,7 @@ export class SimulatedDripDevice {
     }
     this.activeAlarmSet = nextSet;
 
-    const minutesLeft =
+    const rawMinutesLeft =
       this.activeInfusion &&
       this.lastRateMlH !== null &&
       this.lastRateMlH > 2 &&
@@ -397,6 +424,8 @@ export class SimulatedDripDevice {
       this.disturbedRemainingMs === 0
         ? Math.round((this.volumeMl / this.lastRateMlH) * 60)
         : null;
+    const minutesLeft =
+      rawMinutesLeft !== null && rawMinutesLeft <= 10_000 ? Math.max(0, rawMinutesLeft) : null;
 
     return {
       serial: this.serial,
@@ -405,7 +434,7 @@ export class SimulatedDripDevice {
         v: 1,
         at: wallClockMs,
         volumeMl: Math.round(this.volumeMl * 10) / 10,
-        rateMlH: this.lastRateMlH,
+        rateMlH: this.sensorFault ? null : this.lastRateMlH,
         minutesLeft,
         state: this.lastState,
         battery: Math.round(this.battery),

@@ -1,10 +1,10 @@
 # Drip-Sense. `make help` lists targets.
 PY      ?= .venv/bin/python
-BLENDER ?= /Volumes/Aditya ssd/Applications/Blender-5.0.1.app/Contents/MacOS/Blender
+BLENDER ?= blender
 IDF_PATH ?= $(HOME)/esp/esp-idf
 
 .DEFAULT_GOAL := help
-.PHONY: help install params test sims cad renders video dashboard firmware qemu report deck demo all
+.PHONY: help install params test sims cad renders video dashboard firmware qemu wokwi report deck demo all
 
 help: ## Show this help
 	@grep -E '^[a-z]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -16,7 +16,7 @@ install: ## Python and Node dependencies
 	npm ci --prefix dashboard
 
 params: ## Regenerate the firmware parameter header
-	python3 tools/gen_params.py
+	$(PY) tools/gen_params.py
 
 test: params ## Firmware core, hub and dashboard tests
 	mkdir -p build
@@ -28,6 +28,7 @@ test: params ## Firmware core, hub and dashboard tests
 
 cad: ## STEP, STL and drawing (build123d)
 	$(PY) hardware/cad/model.py
+	mkdir -p dashboard/public/models
 	cp hardware/cad/out/parts/*.stl dashboard/public/models/
 
 sims: cad ## Accuracy, ward, end-to-end, circuit (ngspice) and structure (CalculiX)
@@ -53,13 +54,13 @@ qemu: params ## Boot the firmware in Espressif QEMU
 wokwi: params ## One flash image for the Wokwi simulator (see wokwi/README.md)
 	. $(IDF_PATH)/export.sh && idf.py -C firmware -B build/fw-wokwi -D SDKCONFIG=$(CURDIR)/build/fw-wokwi/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wokwi" build && cd build/fw-wokwi && esptool.py --chip esp32 merge_bin -o drip_sense_wokwi.bin @flash_args && cp drip_sense_wokwi.bin $(CURDIR)/wokwi/
 
-report: ## Write docs/RESULTS.md from results/*.json
+report: sims ## Write docs/RESULTS.md from results/*.json
 	$(PY) tools/report.py
 
-deck: report ## Investor deck (.pptx)
+deck: report sims renders ## Investor deck (.pptx)
 	$(PY) tools/deck.py
 
-video: ## Captioned demo video (needs frames from `make renders`)
+video: renders ## Captioned demo video (needs frames from `make renders`)
 	$(PY) tools/video.py
 
 demo: dashboard ## Serve the web app; open http://localhost:4173/?demo

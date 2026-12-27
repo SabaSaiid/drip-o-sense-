@@ -12,3 +12,8 @@ test('orders empty, blocked, offline, then soonest to finish, then idle', () => 
     bed({ live: left(20) }), bed({ live: left(200) }), bed({ infusionId: null })].map(urgency);
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
 });
+
+test('keeps offline active infusion above low_battery and clamps huge minutesLeft', () => {
+  assert.equal(urgency(bed({ online: false, alarms: alarm('low_battery') })), 5000);
+  assert.ok(urgency(bed({ live: left(100_000) })) < urgency(bed({ live: null })));
+});

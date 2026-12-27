@@ -95,11 +95,13 @@ export function formatRate(mlH: number | null | undefined): string {
 }
 
 export function formatEta(minutes: number | null | undefined): string {
-  if (minutes === null || minutes === undefined) return "—";
-  if (minutes < 1) return "<1 min";
-  if (minutes < 60) return `${Math.round(minutes)} min`;
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes % 60);
+  if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) return "—";
+  const clamped = Math.max(0, minutes);
+  if (clamped < 1) return "<1 min";
+  const totalMin = Math.round(clamped);
+  if (totalMin < 60) return `${totalMin} min`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
   return m === 0 ? `${h} h` : `${h} h ${m} m`;
 }
 

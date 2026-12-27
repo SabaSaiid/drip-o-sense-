@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -19,22 +20,37 @@ from plant import HZ, trace
 
 MQTT_PORT, HTTP_PORT = 18830, 18080
 BEDS = [("DS-0001", "B-1", 60, 100, None), ("DS-0002", "B-2", 400, 100, 600), ("DS-0003", "B-3", 450, 80, None)]
-MOSQUITTO = shutil.which("mosquitto") or "/opt/homebrew/sbin/mosquitto"
+MOSQUITTO = shutil.which("mosquitto")
+
+
+def _wait_port(host, port, timeout_s=10.0):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with socket.socket() as sock:
+            sock.settimeout(0.25)
+            if sock.connect_ex((host, port)) == 0:
+                return
+        time.sleep(0.1)
+    raise TimeoutError(f"Timed out waiting for {host}:{port}")
 
 
 def main():
+    if not MOSQUITTO:
+        raise RuntimeError("mosquitto binary not found in PATH")
     tmp = pathlib.Path(tempfile.mkdtemp())
-    (tmp / "mosquitto.conf").write_text(f"listener {MQTT_PORT} 127.0.0.1\nallow_anonymous true\n")
+    (tmp / "mosquitto.conf").write_text(f"listener {MQTT_PORT} 127.0.0.1\nallow_anonymous true\n", encoding="utf-8")
     env = {**os.environ, "DS_DB": str(tmp / "e2e.db"), "DS_PORT": str(HTTP_PORT),
            "DS_MQTT_URL": f"mqtt://127.0.0.1:{MQTT_PORT}", "DS_PASSWORD": "e2e-password-only"}
     procs = []
+    client = None
     try:
         procs.append(subprocess.Popen([MOSQUITTO, "-c", str(tmp / "mosquitto.conf")], stderr=subprocess.DEVNULL))
+        _wait_port("127.0.0.1", MQTT_PORT)
         subprocess.run(["node", "src/add-user.ts", "admin", "admin"], cwd=ROOT / "hub", env=env, check=True,
                        capture_output=True)
         procs.append(subprocess.Popen(["node", "src/main.ts"], cwd=ROOT / "hub", env=env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        time.sleep(1.5)
+        _wait_port("127.0.0.1", HTTP_PORT)
         web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
         def call(path, body=None):
@@ -60,6 +76,7 @@ def main():
             for d in devices:
                 for i in range(second * HZ, (second + 1) * HZ):
                     d["m"].sample(d["load"][i], d["t"][i])
+                d["m"].tick(d["t"][(second + 1) * HZ - 1])
                 r = d["m"].read()
                 changed = r["alarms"] ^ d["prev"]
                 for name, bit in BITS.items():
@@ -79,16 +96,26 @@ def main():
         time.sleep(1)
         beds = {b["label"]: sorted(a["type"] for a in b["alarms"]) for b in call("/beds")}
         history = call("/alarms")
-        client.loop_stop()
         expected = {"B-1": "nearly_empty", "B-2": "no_flow"}
         ok = all(kind in beds[label] for label, kind in expected.items()) and beds["B-3"] == []
         res = {"simulated": True, "passed": ok, "open_alarms": beds, "alarm_events_logged": len(history)}
-        (ROOT / "results/e2e.json").write_text(json.dumps(res, indent=2) + "\n")
+        out_path = ROOT / "results/e2e.json"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(res))
         raise SystemExit(0 if ok else 1)
     finally:
+        if client is not None:
+            client.disconnect()
+            client.loop_stop()
         for p in procs:
             p.terminate()
+        for p in procs:
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait(timeout=5)
         shutil.rmtree(tmp, ignore_errors=True)
 
 

@@ -20,17 +20,29 @@ export interface HubConfig {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): HubConfig {
-  const modeRaw = (env.INGEST_MODE ?? "simulator").toLowerCase();
-  const ingestMode: IngestMode =
-    modeRaw === "mqtt" || modeRaw === "hybrid" ? modeRaw : "simulator";
+  const modeRaw = (env.INGEST_MODE ?? "simulator").trim().toLowerCase();
+  if (modeRaw !== "simulator" && modeRaw !== "mqtt" && modeRaw !== "hybrid") {
+    throw new Error(`Invalid INGEST_MODE "${env.INGEST_MODE}" (expected simulator, mqtt, or hybrid)`);
+  }
+  const ingestMode: IngestMode = modeRaw;
+
+  const port = Number(env.PORT ?? 8080);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid PORT "${env.PORT}"`);
+  }
+
+  const rawSpeed = Number(env.SIMULATOR_SPEED ?? 1);
+  if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) {
+    throw new Error(`Invalid SIMULATOR_SPEED "${env.SIMULATOR_SPEED}"`);
+  }
 
   return {
-    port: Number(env.PORT ?? 8080),
+    port,
     host: env.HOST ?? "127.0.0.1",
     databasePath: env.DATABASE_PATH ?? "./data/drip-sense.db",
     ingestMode,
     simulatorEnabled: (env.SIMULATOR_ENABLED ?? (ingestMode !== "mqtt" ? "true" : "false")) === "true",
-    simulatorSpeed: Math.max(1, Math.min(120, Number(env.SIMULATOR_SPEED ?? 1))),
+    simulatorSpeed: Math.max(1, Math.min(120, rawSpeed)),
     allowedOrigin: env.ALLOWED_ORIGIN ?? "http://localhost:5173",
     cookieSecure: env.COOKIE_SECURE === "true",
     mqttUrl: env.MQTT_URL ?? "",

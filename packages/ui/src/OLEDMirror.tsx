@@ -30,7 +30,10 @@ export function OLEDMirror({
       ? "text-amber-300"
       : state === "disturbed"
         ? "text-violet-300"
-        : "text-cyan-300";
+        : state === "offline" || state === "idle"
+          ? "text-slate-400"
+          : "text-cyan-300";
+  const etaTotalMin = minutesLeft !== null && Number.isFinite(minutesLeft) ? Math.max(0, Math.round(minutesLeft)) : null;
 
   return (
     <div className="rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-slate-100 shadow-inner">
@@ -43,7 +46,7 @@ export function OLEDMirror({
       <div className="rounded-md border border-slate-800 bg-black px-3 py-2.5 leading-tight">
         <div className="flex items-baseline justify-between">
           <span className={`text-xl font-bold tracking-tight ds-tabular ${accent}`}>
-            {volumeMl !== null ? `${Math.round(volumeMl)} mL` : "--- mL"}
+            {volumeMl !== null ? `${Math.max(0, Math.round(volumeMl))} mL` : "--- mL"}
           </span>
           <span className={`text-[10px] font-semibold uppercase ${accent}`}>
             {state.replaceAll("_", " ")}
@@ -53,10 +56,12 @@ export function OLEDMirror({
           <span>{rateMlH !== null ? `${Math.round(rateMlH)} mL/h` : "-- mL/h"}</span>
           <span>
             ETA:{" "}
-            {minutesLeft !== null
-              ? minutesLeft < 60
-                ? `${minutesLeft}m`
-                : `${Math.floor(minutesLeft / 60)}h${minutesLeft % 60}m`
+            {etaTotalMin !== null
+              ? etaTotalMin < 60
+                ? `${etaTotalMin}m`
+                : etaTotalMin % 60 === 0
+                  ? `${Math.floor(etaTotalMin / 60)}h`
+                  : `${Math.floor(etaTotalMin / 60)}h${etaTotalMin % 60}m`
               : "--"}
           </span>
         </div>

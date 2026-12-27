@@ -125,13 +125,13 @@ def pole_and_bag(scene):
         mod.width, mod.segments = bevel / 100, 6
         o.data.materials.append(mat)
 
-    cyl((-110, -420, 18), (-110, 182, 18), 7, steel)
-    cyl((-110, 178, 18), (-8, 178, 18), 4, steel)
-    slab((0, -125, 18), (95, 170, 30), plastic, 14)
-    slab((0, -150, 18), (87, 108, 22), fluid, 9)
-    cyl((0, -38, 18), (0, -30, 18), 5, plastic)
-    cyl((0, -212, 18), (0, -250, 18), 9, plastic)
-    cyl((0, -250, 18), (0, -420, 18), 2.2, plastic)
+    cyl((-110, -420, 18), (-110, 162, 18), 7, steel)
+    cyl((-110, 158, 18), (-8, 158, 18), 4, steel)
+    slab((-9, -125, 18), (95, 170, 30), plastic, 14)
+    slab((-9, -150, 18), (87, 108, 22), fluid, 9)
+    cyl((-9, -42, 18), (-9, -25.5, 18), 5, plastic)
+    cyl((-9, -212, 18), (-9, -250, 18), 9, plastic)
+    cyl((-9, -250, 18), (-9, -420, 18), 2.2, plastic)
 
 
 def main():

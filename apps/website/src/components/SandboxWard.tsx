@@ -20,9 +20,14 @@ interface SandboxBed {
 
 export function SandboxWard() {
   const devsRef = useRef<Array<{ label: string; dev: SimulatedDripDevice }>>([]);
+  const speedRef = useRef<number>(20);
   const [beds, setBeds] = useState<SandboxBed[]>([]);
   const [selected, setSelected] = useState<string>("DS-001");
   const [speed, setSpeed] = useState<number>(20);
+
+  useEffect(() => {
+    speedRef.current = speed;
+  }, [speed]);
 
   useEffect(() => {
     const now = Date.now();
@@ -52,9 +57,9 @@ export function SandboxWard() {
     };
 
     tick(1000);
-    const id = setInterval(() => tick(1000 * speed), 1200);
+    const id = setInterval(() => tick(1000 * speedRef.current), 1200);
     return () => clearInterval(id);
-  }, [speed]);
+  }, []);
 
   const activeEntry = devsRef.current.find((x) => x.dev.serial === selected);
   const activeBed = beds.find((b) => b.serial === selected) ?? beds[0];

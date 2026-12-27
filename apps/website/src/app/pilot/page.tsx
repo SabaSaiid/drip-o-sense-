@@ -22,6 +22,7 @@ export default function PilotPage() {
   const [contact, setContact] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submittedText, setSubmittedText] = useState<string | null>(null);
+  const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -73,10 +74,15 @@ export default function PilotPage() {
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => void navigator.clipboard.writeText(submittedText)}
+              onClick={() => {
+                void navigator.clipboard.writeText(submittedText).then(
+                  () => setCopied("ok"),
+                  () => setCopied("fail"),
+                );
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-accent)] px-4 py-2 text-xs font-semibold text-white"
             >
-              <Copy className="h-3.5 w-3.5" /> Copy Summary
+              <Copy className="h-3.5 w-3.5" /> {copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy Summary"}
             </button>
             <button
               type="button"

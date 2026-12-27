@@ -4,13 +4,17 @@ import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-R = {p.stem: json.loads(p.read_text()) for p in (ROOT / "results").glob("*.json")}
+R = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "results").glob("*.json")}
 acc, ward, fem, cir = R["accuracy"], R["ward"], R["structure"], R["circuit"]
 
 
 def table(head, rows):
     return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
                      + ["| " + " | ".join(map(str, r)) + " |" for r in rows])
+
+
+def fmt_num(val):
+    return "n/a" if val is None else round(val)
 
 
 e, f = acc["empty_alarm"], acc["false_alarms"]
@@ -35,7 +39,7 @@ Most times one bag raised it: {e["max_raises_per_bag"]}.
 - False alarms on healthy drips: {f["per_bed_per_day"]} per bed per day over {f["bed_hours"]} bed hours.
 
 {table(["Line blocked at mL/h", "Missed (of 10)", "Median delay s", "Worst delay s"],
-       [(b["rate_ml_h"], b["missed"], round(b["delay_s_median"]), round(b["delay_s_max"])) for b in acc["blocked_line"]])}
+       [(b["rate_ml_h"], b["missed"], fmt_num(b["delay_s_median"]), fmt_num(b["delay_s_max"])) for b in acc["blocked_line"]])}
 
 {table(["Temperature change C per hour", "Rate error % at 20 mL/h"],
        [(d["temp_c_per_h"], d["rate_err_pct_p95_at_20"]) for d in acc["drift_scan"]])}
@@ -78,5 +82,5 @@ a stiff source, so measure this on the bench.
 Tube tugging, a hand resting on the bag, air in the line, load cell overload and fatigue, radio range, EMC, real
 battery life and anything involving people.
 """
-(ROOT / "docs/RESULTS.md").write_text(doc)
+(ROOT / "docs/RESULTS.md").write_text(doc, encoding="utf-8")
 print("docs/RESULTS.md written")

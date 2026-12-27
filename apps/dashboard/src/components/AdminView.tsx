@@ -13,6 +13,7 @@ export function AdminView({ isAdmin }: { isAdmin: boolean }) {
   const [newProfNominal, setNewProfNominal] = useState("500");
   const [newProfTare, setNewProfTare] = useState("30");
   const [newProfDensity, setNewProfDensity] = useState("1.005");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const devicesQ = useQuery({ queryKey: ["admin-devices"], queryFn: api.adminDevices, enabled: isAdmin });
   const profilesQ = useQuery({ queryKey: ["admin-profiles"], queryFn: api.adminProfiles, enabled: isAdmin });
@@ -33,35 +34,57 @@ export function AdminView({ isAdmin }: { isAdmin: boolean }) {
 
   async function saveCalibration() {
     if (!calTargetId) return;
+    setFormError(null);
     const g = Number(knownGrams);
     const raw = Number(measuredRaw);
-    if (!g || !raw) return;
+    if (!Number.isFinite(g) || g <= 0 || !Number.isFinite(raw) || raw <= 0) {
+      setFormError("Reference grams and HX711 delta counts must be positive numbers.");
+      return;
+    }
     const factor = Math.round((raw / g) * 100) / 100;
-    await api.calibrateDevice(calTargetId, factor);
-    setCalTargetId(null);
-    await qc.invalidateQueries({ queryKey: ["admin-devices"] });
-    await qc.invalidateQueries({ queryKey: ["admin-audit"] });
+    if (!Number.isFinite(factor) || factor <= 0 || factor > 10000) {
+      setFormError("Computed calibration factor must be between 0 and 10000.");
+      return;
+    }
+    try {
+      await api.calibrateDevice(calTargetId, factor);
+      setCalTargetId(null);
+      await qc.invalidateQueries({ queryKey: ["admin-devices"] });
+      await qc.invalidateQueries({ queryKey: ["admin-audit"] });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Calibration save failed");
+    }
   }
 
   async function addProfile(e: React.FormEvent) {
     e.preventDefault();
+    setFormError(null);
     if (!newProfName.trim()) return;
-    await api.createProfile({
-      name: newProfName.trim(),
-      nominalMl: Number(newProfNominal),
-      emptyGrams: Number(newProfTare),
-      densityGPerMl: Number(newProfDensity),
-    });
-    setNewProfName("");
-    await qc.invalidateQueries({ queryKey: ["admin-profiles"] });
-    await qc.invalidateQueries({ queryKey: ["profiles"] });
-    await qc.invalidateQueries({ queryKey: ["admin-audit"] });
+    try {
+      await api.createProfile({
+        name: newProfName.trim(),
+        nominalMl: Number(newProfNominal),
+        emptyGrams: Number(newProfTare),
+        densityGPerMl: Number(newProfDensity),
+      });
+      setNewProfName("");
+      await qc.invalidateQueries({ queryKey: ["admin-profiles"] });
+      await qc.invalidateQueries({ queryKey: ["profiles"] });
+      await qc.invalidateQueries({ queryKey: ["admin-audit"] });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Failed to create container profile");
+    }
   }
 
   const now = Date.now();
 
   return (
     <div className="space-y-5">
+      {formError && (
+        <div role="alert" className="rounded-lg border border-[var(--ds-crit-border)]/50 bg-[var(--ds-crit-soft)] px-4 py-2 text-xs font-medium text-[var(--ds-crit)]">
+          {formError}
+        </div>
+      )}
       {/* Devices & Calibration */}
       <div className="ds-card overflow-x-auto p-4">
         <div className="mb-3 flex items-center gap-2">
@@ -149,10 +172,11 @@ export function AdminView({ isAdmin }: { isAdmin: boolean }) {
               </div>
             ))}
           </div>
-          <form onSubmit={(e) => void addProfile(e)} className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
+          <form onSubmit={(e) => void addProfile(e)} className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-6">
             <input required value={newProfName} onChange={(e) => setNewProfName(e.target.value)} placeholder="Profile name" className="col-span-2 rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5" />
-            <input type="number" value={newProfNominal} onChange={(e) => setNewProfNominal(e.target.value)} placeholder="mL" className="rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5 font-mono" />
-            <input type="number" value={newProfTare} onChange={(e) => setNewProfTare(e.target.value)} placeholder="Tare g" className="rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5 font-mono" />
+            <input type="number" min={1} max={3000} value={newProfNominal} onChange={(e) => setNewProfNominal(e.target.value)} placeholder="mL" className="rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5 font-mono" />
+            <input type="number" min={0} max={1500} step="0.1" value={newProfTare} onChange={(e) => setNewProfTare(e.target.value)} placeholder="Tare g" className="rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5 font-mono" />
+            <input type="number" min={0.8} max={1.5} step="0.001" value={newProfDensity} onChange={(e) => setNewProfDensity(e.target.value)} placeholder="ρ g/mL" className="rounded border border-[var(--ds-border)] bg-[var(--ds-surface)] px-2 py-1.5 font-mono" />
             <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-[var(--ds-accent)] px-2 py-1.5 font-semibold text-white">
               <Plus className="h-3.5 w-3.5" /> Add
             </button>

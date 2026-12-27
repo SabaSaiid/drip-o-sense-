@@ -42,8 +42,9 @@ def accuracy():
             vol_err.append(np.max(np.abs(late[:, 3] - late[:, 1])))
             ok = late[late[:, 5] > 0]
             rate_err.append(np.percentile(np.abs(ok[:, 4] - ok[:, 2]) / ok[:, 2] * 100, 95) if len(ok) else np.nan)
+        valid_rates = [v for v in rate_err if np.isfinite(v)]
         out.append({"rate_ml_h": rate, "volume_err_ml_max": round(float(np.max(vol_err)), 2),
-                    "rate_err_pct_p95": round(float(np.nanmax(rate_err)), 1)})
+                    "rate_err_pct_p95": round(float(max(valid_rates)), 1) if valid_rates else None})
     return out
 
 
@@ -62,8 +63,9 @@ def empty_alarm(runs=100):
             missed += 1
         else:
             margins.append(float(rows[rows[:, 0] == at][0, 1]))
-    return {"runs": runs, "missed": missed, "max_raises_per_bag": raises, "true_ml_at_alarm_min": round(min(margins), 1),
-            "true_ml_at_alarm_max": round(max(margins), 1)}
+    return {"runs": runs, "missed": missed, "max_raises_per_bag": raises,
+            "true_ml_at_alarm_min": round(min(margins), 1) if margins else None,
+            "true_ml_at_alarm_max": round(max(margins), 1) if margins else None}
 
 
 def blocked():
@@ -105,8 +107,9 @@ def drift_scan():
         for seed in range(5):
             rows = run(trace(2400, ml_h=20, seed=seed, temp_c_per_h=drift), 20)
             ok = rows[(rows[:, 0] > 900) & (rows[:, 5] > 0)]
-            errs.append(np.percentile(np.abs(ok[:, 4] - ok[:, 2]) / ok[:, 2] * 100, 95))
-        out.append({"temp_c_per_h": drift, "rate_err_pct_p95_at_20": round(float(max(errs)), 1)})
+            if len(ok):
+                errs.append(np.percentile(np.abs(ok[:, 4] - ok[:, 2]) / ok[:, 2] * 100, 95))
+        out.append({"temp_c_per_h": drift, "rate_err_pct_p95_at_20": round(float(max(errs)), 1) if errs else None})
     return out
 
 
@@ -132,7 +135,9 @@ if __name__ == "__main__":
     CHARTS.mkdir(parents=True, exist_ok=True)
     res = {"simulated": True, "accuracy": accuracy(), "empty_alarm": empty_alarm(), "blocked_line": blocked(),
            "false_alarms": false_alarms(), "drift_scan": drift_scan()}
-    (ROOT / "results/accuracy.json").write_text(json.dumps(res, indent=2) + "\n")
+    out_path = ROOT / "results/accuracy.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.plot([a["rate_ml_h"] for a in res["accuracy"]], [a["rate_err_pct_p95"] for a in res["accuracy"]], "o-")
     ax.axhline(10, color="r", ls="--", label="target (50 mL/h and above)")

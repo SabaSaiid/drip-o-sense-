@@ -32,8 +32,10 @@ void Monitor::stop() {
 void Monitor::configure(const Config& config) {
     config_ = config;
     config_.profile = std::clamp(config.profile, 0, PROFILE_COUNT - 1);
-    config_.low_ml = std::max(config.low_ml, static_cast<float>(LOW_ML_FLOOR));
-    config_.expected_ml_h = std::max(config.expected_ml_h, 0.0f);
+    const float low = std::isfinite(config.low_ml) ? config.low_ml : static_cast<float>(LOW_ML);
+    const float expected = std::isfinite(config.expected_ml_h) ? config.expected_ml_h : 0.0f;
+    config_.low_ml = std::max(low, static_cast<float>(LOW_ML_FLOOR));
+    config_.expected_ml_h = std::max(expected, 0.0f);
 }
 
 void Monitor::set(uint8_t bit, bool on) {
@@ -49,6 +51,9 @@ void Monitor::sample(float grams, double now_s) {
     if (!running_) return;
     if (!std::isfinite(grams) || grams < RANGE_MIN_G || grams > RANGE_MAX_G) {
         set(SENSOR_FAULT, true);
+        bucket_sum_ = 0;
+        bucket_n_ = 0;
+        bucket_start_ = now_s;
         return;
     }
     last_sample_ = now_s;
@@ -90,6 +95,7 @@ void Monitor::restart_window(double now_s) {
     fast_since_ = -1;
     disturbed_until_ = now_s + SETTLE_S;
     reading_.rate_valid = false;
+    reading_.rate_ml_h = 0;
     reading_.minutes_left = -1;
 }
 
@@ -133,8 +139,13 @@ void Monitor::second(float grams, double now_s) {
     reading_.volume_ml = std::max(0.0f, (grams - p.empty_g) / p.density);
 
     // A sudden step is a knock or a bag change, not flow.
+    // Only a new bag clears active NO_FLOW / FAST_FLOW immediately; a small knock keeps NO_FLOW until real flow resumes.
     if (have_last_ && std::fabs(grams - last_g_) > STEP_G) {
-        if (grams - last_g_ > NEW_BAG_G) stable_rate_ = 0;
+        if (grams - last_g_ > NEW_BAG_G) {
+            stable_rate_ = 0;
+            set(NO_FLOW, false);
+            set(FAST_FLOW, false);
+        }
         restart_window(now_s);
     }
     last_g_ = grams;

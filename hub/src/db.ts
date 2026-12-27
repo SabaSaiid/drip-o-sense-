@@ -9,10 +9,17 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)');
-  for (const name of readdirSync(MIGRATIONS).sort()) {
+  for (const name of readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort()) {
     if (db.prepare('SELECT 1 FROM schema_migrations WHERE name = ?').get(name)) continue;
-    db.exec(`BEGIN; ${readFileSync(new URL(name, MIGRATIONS), 'utf8')}; COMMIT;`);
-    db.prepare('INSERT INTO schema_migrations VALUES (?)').run(name);
+    db.exec('BEGIN');
+    try {
+      db.exec(readFileSync(new URL(name, MIGRATIONS), 'utf8'));
+      db.prepare('INSERT INTO schema_migrations VALUES (?)').run(name);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
   if (!db.prepare('SELECT 1 FROM container_profiles').get()) {
     // Ids match the firmware's profile index plus one.
@@ -31,9 +38,18 @@ export function hashPassword(password: string, salt = randomBytes(16)): string {
 }
 
 export function checkPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  const again = hashPassword(password, Buffer.from(salt, 'hex')).split(':')[1];
-  return timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(again, 'hex'));
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, hash] = parts;
+  if (!/^[0-9a-f]{32}$/i.test(salt) || !/^[0-9a-f]{64}$/i.test(hash)) return false;
+  try {
+    const again = hashPassword(password, Buffer.from(salt, 'hex')).split(':')[1];
+    const a = Buffer.from(hash, 'hex');
+    const b = Buffer.from(again, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 export function addUser(db: DatabaseSync, username: string, password: string, role: 'nurse' | 'admin') {

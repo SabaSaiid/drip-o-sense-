@@ -62,10 +62,10 @@ def build():
     for x in (-14, 0):
         lid -= Pos(x, 66, D) * Cylinder(3.1, 8)
 
-    # Spine: down the left side from the pole hook to the load cell's fixed end.
-    spine = box(-46.5, CELL_Y - hy - 4, 3, -40, H - T - 4, MID + 6)  # 6.5 mm: 4 mm flexed 1.8 mm in FEM
+    # Spine: down the left side from the pole hook to the load cell's fixed end (stops at top face y = CELL_Y + hy).
+    spine = box(-46.5, CELL_Y + hy, 3, -40, H - T - 4, MID + 6)  # 6.5 mm: 4 mm flexed 1.8 mm in FEM
     spine += box(-46.5, H - T - 10, MID - 5, 5, H - T - 4, MID + 5)
-    spine += box(-40, CELL_Y + hy, MID - 6, -26, CELL_Y + hy + 4, MID + 6)
+    spine += box(-40.5, CELL_Y + hy, MID - 6, -26, CELL_Y + hy + 4, MID + 6)
 
     pole_hook = rod(0, H - T - 6, H + 14, 5) + Pos(-13, H + 14, MID) * _bent(13, 5, 0, 215)
     bag_link = box(22, -6, MID - 6, 32, CELL_Y - hy, MID + 6)  # from the free end
@@ -78,7 +78,7 @@ def build():
         "pcb": box(-36, 52, 8.4, 38, 118, 10), "esp32": box(-13, 90, 10, 13, 116, 13.5),
         "hx711": box(-30, 58, 10, -10, 74, 13), "battery": box(12, 56, 10, 32, 86, 22),
         "oled": box(-17, 77, 27, 17, 107, D - T), "screen": box(-14, 82, D - T, 14, 100, D - T + 0.6),
-        "buzzer": Pos(28, 126, D - T + 0.5) * Cylinder(6, 4),
+        "buzzer": Pos(28, 126, D - T - 2.0) * Cylinder(6, 4),
         "led_ok": Pos(-14, 66, D - 0.5) * Cylinder(3, 3), "led_alarm": Pos(0, 66, D - 0.5) * Cylinder(3, 3),
     }
 
@@ -134,8 +134,8 @@ def main():
     drawing(assembly, here)
     (here / "parts.json").write_text(json.dumps(listing, indent=2) + "\n")
     clashes = []
-    for a, b in (("load_cell", "body"), ("spine", "pcb"), ("battery", "pcb"), ("bag_link", "body"), ("bag_hook", "body"),
-                 ("spine", "body"), ("bag_link", "spine")):
+    for a, b in (("load_cell", "body"), ("spine", "load_cell"), ("buzzer", "lid"), ("spine", "pcb"), ("battery", "pcb"),
+                 ("bag_link", "body"), ("bag_hook", "body"), ("spine", "body"), ("bag_link", "spine")):
         hit = parts[a] & parts[b]
         volume = sum(s.volume for s in hit.solids()) if hit else 0
         if volume > 1:

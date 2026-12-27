@@ -53,6 +53,7 @@ export function AnalyticsView({ summary, beds, nightMode }: AnalyticsViewProps) 
       grid: { top: 18, right: 18, bottom: 32, left: 52 },
       tooltip: {
         position: "top",
+        renderMode: "richText",
         formatter: (p: { value: [number, number, number] }) =>
           `${bedLabels[p.value[1]]} @ ${hours[p.value[0]]}: ${p.value[2]} alarm(s)`,
       },

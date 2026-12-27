@@ -30,7 +30,12 @@ export function AlarmsView({ alarms, onAck }: AlarmsViewProps) {
       a.ackedByUsername ?? "",
       a.ackedAt ? Math.round((a.ackedAt - a.raisedAt) / 1000) : "",
     ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","))].join("\n");
+    const csvCell = (val: unknown) => {
+      const s = String(val ?? "");
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replaceAll('"', '""')}"`;
+    };
+    const csv = [headers.join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");

@@ -108,7 +108,7 @@ export const CreateDeviceSchema = z.object({
   serial: z.string().trim().min(2).max(64),
   mqttUsername: z.string().trim().min(2).max(64),
   firmwareVersion: z.string().trim().min(1).max(32).default("0.1.0-dev"),
-  calibrationFactor: z.number().positive().default(420.0),
+  calibrationFactor: z.number().positive().max(10000).default(420.0),
 });
 export type CreateDevice = z.infer<typeof CreateDeviceSchema>;
 

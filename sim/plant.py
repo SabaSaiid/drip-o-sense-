@@ -29,10 +29,13 @@ def trace(duration_s, ml0=500.0, ml_h=100.0, profile=0, seed=0, head_droop=0.10,
         vol[i], rate[i] = v, r
         v = max(0.0, v - r / 3600 / HZ)
 
-    load = p["empty_g"] + vol * p["density"]
-    load = load + rng.normal(0, SENSOR["noise_g_rms"], n)
+    if n == 0:
+        empty = np.array([], dtype=float)
+        return empty, empty, empty, empty
+    base_load = p["empty_g"] + vol * p["density"]
+    load = base_load + rng.normal(0, SENSOR["noise_g_rms"], n)
     load += SENSOR["temp_drift_g_per_c"] * temp_c_per_h * t / 3600
-    load += SENSOR["creep_fraction"] * load[0] * (1 - np.exp(-t / SENSOR["creep_tau_s"]))
+    load += SENSOR["creep_fraction"] * base_load[0] * (1 - np.exp(-t / SENSOR["creep_tau_s"]))
     load += sway_g * np.sin(2 * np.pi * 0.9 * t)
     for _ in range(rng.poisson(knocks_per_h * duration_s / 3600)):
         start = rng.integers(0, n)

@@ -10,11 +10,12 @@ import { addUser, checkPassword, hashPassword } from './db.ts';
 import { Ingest, OFFLINE_AFTER_MS } from './ingest.ts';
 
 type User = { id: number; username: string; role: 'nurse' | 'admin' };
-type Publish = (serial: string, config: object) => void;
+type Publish = (serial: string, config: object | null) => void;
 
 const SESSION_MS = 12 * 3600_000;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const Id = z.coerce.number().int().positive();
+const BodyId = z.number().int().positive();
 
 class HttpError extends Error {
   status: number;
@@ -34,8 +35,9 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
 
   app.setErrorHandler((error: any, _req, reply) => {
     const status = error instanceof HttpError ? error.status : error instanceof ZodError ? 400
-      : /UNIQUE|FOREIGN KEY/.test(error.message) ? 409 : (error.statusCode ?? 500);
+      : /UNIQUE|FOREIGN KEY/.test(error.message) ? 409 : /CHECK constraint/.test(error.message) ? 400 : (error.statusCode ?? 500);
     const code = error instanceof HttpError ? error.code : status === 400 ? 'invalid' : status === 409 ? 'conflict' : 'error';
+    if (status >= 500) console.error('hub error:', error);
     reply.status(status).send({ error: { code, message: status === 500 ? 'internal error' : error.message } });
   });
 
@@ -52,27 +54,38 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
     return user;
   }
 
-  // Lockout: five failures for a username blocks it for 15 minutes.
+  // Lockout: five failures for an (ip, username) pair blocks it for 15 minutes.
   const failures = new Map<string, { count: number; until: number }>();
   const dummy = hashPassword('not-a-real-password');
+  const pruneFailures = (now: number) => {
+    for (const [k, v] of failures) if (v.until <= now) failures.delete(k);
+    while (failures.size >= 10_000) {
+      const oldest = failures.keys().next().value;
+      if (oldest === undefined) break;
+      failures.delete(oldest);
+    }
+  };
 
   app.post('/api/login', (req, reply: FastifyReply) => {
     const { username, password } = z.object({ username: z.string().max(64), password: z.string().max(128) }).parse(req.body);
-    const seen = failures.get(username);
-    if (seen && seen.count >= 5 && seen.until > Date.now()) throw new HttpError(403, 'locked', 'too many attempts, try later');
+    const now = Date.now();
+    const key = `${req.ip}:${username}`;
+    const seen = failures.get(key);
+    if (seen && seen.count >= 5 && seen.until > now) throw new HttpError(403, 'locked', 'too many attempts, try later');
     const row = db.prepare('SELECT id, password_hash, role FROM users WHERE username = ? AND disabled_at IS NULL')
       .get(username) as { id: number; password_hash: string; role: string } | undefined;
     // Hash even for unknown names so timing does not reveal which users exist.
     if (!checkPassword(password, row?.password_hash ?? dummy) || !row) {
-      const count = seen && seen.until > Date.now() ? seen.count + 1 : 1;
-      if (failures.size > 10_000) failures.clear();
-      failures.set(username, { count, until: Date.now() + 15 * 60_000 });
-      audit(null, 'login_failed', username);
+      const count = seen && seen.until > now ? seen.count + 1 : 1;
+      failures.delete(key);
+      if (failures.size >= 10_000) pruneFailures(now);
+      failures.set(key, { count, until: now + 15 * 60_000 });
+      audit(null, 'login_failed', row ? username : 'unknown');
       throw new HttpError(401, 'bad_credentials', 'wrong name or password');
     }
-    failures.delete(username);
+    failures.delete(key);
     const token = randomBytes(32).toString('hex');
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), row.id, Date.now() + SESSION_MS);
+    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), row.id, now + SESSION_MS);
     reply.setCookie('ds_session', token, { httpOnly: true, sameSite: 'strict', path: '/', secure: secureCookie, maxAge: SESSION_MS / 1000 });
     audit(row.id, 'login');
     return { username, role: row.role };
@@ -81,7 +94,7 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
   app.post('/api/logout', (req, reply) => {
     const user = auth(req);
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(req.cookies.ds_session!));
-    reply.clearCookie('ds_session', { path: '/' });
+    reply.clearCookie('ds_session', { httpOnly: true, sameSite: 'strict', path: '/', secure: secureCookie });
     audit(user.id, 'logout');
     return { ok: true };
   });
@@ -106,41 +119,86 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
   app.get('/api/events', (req, reply) => {
     auth(req);
     reply.hijack();
-    reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-store',
+      'x-accel-buffering': 'no',
+    });
     let last = '';
-    const send = () => {
-      try { auth(req); } catch { return void reply.raw.end(); }
-      const next = JSON.stringify(beds());
-      if (next !== last) reply.raw.write(`data: ${(last = next)}\n\n`);
+    let cleaned = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let ping: ReturnType<typeof setInterval> | undefined;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (timer) clearInterval(timer);
+      if (ping) clearInterval(ping);
+      ingest.events.off('change', send);
     };
+    const send = () => {
+      if (cleaned || reply.raw.destroyed || reply.raw.writableEnded) return cleanup();
+      try {
+        auth(req);
+      } catch (err) {
+        if (err instanceof HttpError) {
+          cleanup();
+          reply.raw.end();
+        }
+        return;
+      }
+      try {
+        const next = JSON.stringify(beds());
+        if (next !== last) reply.raw.write(`data: ${(last = next)}\n\n`);
+      } catch {
+        cleanup();
+        if (!reply.raw.writableEnded) reply.raw.end();
+      }
+    };
+    req.raw.on('close', cleanup);
+    reply.raw.on('close', cleanup);
+    reply.raw.on('error', cleanup);
     send();
+    if (cleaned) return;
     // The timer catches devices that have gone quiet.
-    const timer = setInterval(send, Math.min(2000, OFFLINE_AFTER_MS));
+    timer = setInterval(send, Math.min(2000, OFFLINE_AFTER_MS));
+    ping = setInterval(() => {
+      if (!cleaned && !reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(': ping\n\n');
+    }, 15_000);
     ingest.events.on('change', send);
-    req.raw.on('close', () => { clearInterval(timer); ingest.events.off('change', send); });
   });
 
   app.post('/api/beds/:id/infusions', (req) => {
     const user = auth(req);
     const bedId = Id.parse((req.params as any).id);
-    const body = z.object({ profileId: Id, expectedMlH: z.number().min(1).max(1000).nullable().default(null),
+    const body = z.object({ profileId: BodyId, expectedMlH: z.number().min(1).max(1000).nullable().default(null),
       lowMl: z.number().min(20).max(500).default(50) }).parse(req.body);
     const bed = db.prepare('SELECT d.serial FROM beds b LEFT JOIN devices d ON d.id = b.device_id WHERE b.id = ?')
       .get(bedId) as { serial: string | null } | undefined;
     if (!bed) throw new HttpError(404, 'not_found', 'no such bed');
+    const profile = db.prepare('SELECT id, nominal_ml AS nominalMl FROM container_profiles WHERE id = ?')
+      .get(body.profileId) as { id: number; nominalMl: number } | undefined;
+    if (!profile) throw new HttpError(404, 'not_found', 'no such container profile');
+    if (body.lowMl >= profile.nominalMl) {
+      throw new HttpError(400, 'invalid', 'lowMl must be below the container nominal volume');
+    }
     const { lastInsertRowid } = db.prepare(`INSERT INTO infusions (bed_id, profile_id, expected_ml_per_h, started_at)
       VALUES (?, ?, ?, ?)`).run(bedId, body.profileId, body.expectedMlH, Date.now());
     if (bed.serial) publish(bed.serial, { v: 1, profile: body.profileId - 1, expectedMlH: body.expectedMlH ?? 0, lowMl: body.lowMl });
     audit(user.id, 'infusion_start', `bed ${bedId}`);
+    ingest.events.emit('change');
     return { id: Number(lastInsertRowid) };
   });
 
   app.delete('/api/infusions/:id', (req) => {
     const user = auth(req);
     const id = Id.parse((req.params as any).id);
-    const done = db.prepare('UPDATE infusions SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(Date.now(), id);
-    if (!done.changes) throw new HttpError(404, 'not_found', 'no open infusion');
+    const row = db.prepare(`SELECT d.serial FROM infusions i JOIN beds b ON b.id = i.bed_id
+      LEFT JOIN devices d ON d.id = b.device_id WHERE i.id = ? AND i.ended_at IS NULL`).get(id) as { serial: string | null } | undefined;
+    if (!row) throw new HttpError(404, 'not_found', 'no open infusion');
+    db.prepare('UPDATE infusions SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(Date.now(), id);
+    if (row.serial) publish(row.serial, null);
     audit(user.id, 'infusion_end', `infusion ${id}`);
+    ingest.events.emit('change');
     return { ok: true };
   });
 
@@ -158,10 +216,15 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
 
   app.get('/api/alarms', (req) => {
     auth(req);
-    const q = z.object({ from: z.coerce.number().default(0), to: z.coerce.number().default(Number.MAX_SAFE_INTEGER) }).parse(req.query);
+    const q = z.object({ from: z.coerce.number().finite().default(0), to: z.coerce.number().finite().default(Number.MAX_SAFE_INTEGER) }).parse(req.query);
     return db.prepare(`SELECT a.id, a.type, a.raised_at AS raisedAt, a.cleared_at AS clearedAt, a.acked_at AS ackedAt,
-        u.username AS ackedBy, d.serial, b.label AS bed FROM alarms a JOIN devices d ON d.id = a.device_id
-      LEFT JOIN beds b ON b.device_id = d.id LEFT JOIN users u ON u.id = a.acked_by
+        u.username AS ackedBy, d.serial, COALESCE(bi.label, bd.label) AS bed
+      FROM alarms a
+      JOIN devices d ON d.id = a.device_id
+      LEFT JOIN infusions i ON i.id = a.infusion_id
+      LEFT JOIN beds bi ON bi.id = i.bed_id
+      LEFT JOIN beds bd ON bd.device_id = d.id
+      LEFT JOIN users u ON u.id = a.acked_by
       WHERE a.raised_at BETWEEN ? AND ? ORDER BY a.raised_at DESC LIMIT 500`).all(q.from, q.to);
   });
 
@@ -177,15 +240,16 @@ export function buildApp(db: DatabaseSync, ingest: Ingest, publish: Publish = ()
     const user = auth(req, 'admin');
     // Bed labels only: never patient names.
     const body = z.object({ label: z.string().regex(/^[A-Za-z]{0,4}-?\d{1,4}$/, 'use a bed number, not a name'),
-      deviceId: Id.nullable().default(null) }).parse(req.body);
+      deviceId: BodyId.nullable().default(null) }).parse(req.body);
     const r = db.prepare('INSERT INTO beds (label, device_id) VALUES (?, ?)').run(body.label, body.deviceId);
     audit(user.id, 'bed_add', body.label);
+    ingest.events.emit('change');
     return { id: Number(r.lastInsertRowid) };
   });
 
   app.post('/api/admin/users', (req) => {
     const user = auth(req, 'admin');
-    const body = z.object({ username: z.string().min(1).max(64), password: z.string().min(10).max(128),
+    const body = z.object({ username: z.string().trim().min(1).max(64), password: z.string().min(10).max(128),
       role: z.enum(['nurse', 'admin']) }).parse(req.body);
     addUser(db, body.username, body.password, body.role);
     audit(user.id, 'user_add', body.username);

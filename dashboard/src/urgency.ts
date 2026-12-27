@@ -14,9 +14,10 @@ const RANK: Record<string, number> = { critical_empty: 0, no_flow: 1, fast_flow:
 /** Lower sorts first. A silent device during an infusion ranks with the alarms. */
 export function urgency(bed: Bed): number {
   const worst = Math.min(...bed.alarms.map((a) => RANK[a.type] ?? 9), 9);
-  if (worst < 9) return worst * 1000;
-  if (!bed.online && bed.infusionId) return 5000;
-  if (bed.live?.minutesLeft != null) return 10_000 + bed.live.minutesLeft;
+  const alarmScore = worst < 9 ? worst * 1000 : Infinity;
+  const offlineScore = !bed.online && bed.infusionId ? 5000 : Infinity;
+  if (alarmScore < Infinity || offlineScore < Infinity) return Math.min(alarmScore, offlineScore);
+  if (bed.live?.minutesLeft != null) return 10_000 + Math.min(Math.max(0, bed.live.minutesLeft), 39_999);
   return bed.infusionId || bed.live?.state === 'monitoring' ? 50_000 : 90_000;
 }
 

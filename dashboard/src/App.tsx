@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
@@ -12,6 +12,12 @@ import { LABELS, urgency, type Bed } from './urgency.ts';
 const Ward3D = lazy(() => import('./Ward3D.tsx'));
 const Device3D = lazy(() => import('./Device3D.tsx'));
 type Logged = { id: number; type: string; raisedAt: number; clearedAt: number | null; ackedBy: string | null; bed: string | null };
+
+class SceneErrorBoundary extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <p className="soft" role="alert">{this.props.fallback}</p> : this.props.children; }
+}
 
 function Login({ onDone, onDemo }: { onDone: () => void; onDemo: () => void }) {
   const [username, setUsername] = useState('');
@@ -63,22 +69,33 @@ export default function App() {
       setBeds(b), setProfiles(p), setLoggedOut(false);
       source = new EventSource('/api/events');
       source.onopen = () => setLink(true);
-      source.onmessage = (e) => setBeds(JSON.parse(e.data));
-      source.onerror = () => setLink(false);
-    }, () => setLoggedOut(true));
+      source.onmessage = (e) => {
+        try { setBeds(JSON.parse(e.data)); } catch { /* ignore malformed frame */ }
+      };
+      source.onerror = () => {
+        setLink(false);
+        api('/beds').catch((err) => {
+          if (!closed && err instanceof Error && /log in/i.test(err.message)) {
+            source?.close();
+            setLoggedOut(true);
+          }
+        });
+      };
+    }, () => { if (!closed) setLoggedOut(true); });
     return () => { closed = true; source?.close(); };
   }, [session, demo]);
 
+  const alarmKey = beds ? beds.map((b) => `${b.id}:${b.alarms.map((a) => `${a.id}-${a.ackedAt ?? 0}`).join(',')}`).join('|') : '';
   useEffect(() => {
-    if (view === 'history' && !demo) api<Logged[]>('/alarms').then(setLog, () => setLog([]));
-  }, [view, demo, beds]);
+    if (view === 'history' && !demo) api<Logged[]>('/alarms').then(setLog, () => {});
+  }, [view, demo, alarmKey]);
 
   if (loggedOut) return <Login onDone={() => setSession(session + 1)} onDemo={() => setDemo(true)} />;
   if (!beds) return <p className="page">Loading</p>;
-  const sorted = [...beds].sort((a, b) => urgency(a) - urgency(b) || a.label.localeCompare(b.label));
+  const sorted = [...beds].sort((a, b) => urgency(a) - urgency(b) || a.label.localeCompare(b.label, undefined, { numeric: true }));
   const leave = () => {
     if (demo) { setDemo(false); setBeds(null); return; }
-    api('/logout', 'POST').then(() => { setBeds(null); setSession(session + 1); });
+    api('/logout', 'POST').catch(() => {}).finally(() => { setBeds(null); setSession((s) => s + 1); });
   };
   return (
     <main className="page">
@@ -99,11 +116,19 @@ export default function App() {
       <Suspense fallback={<p className="soft">Loading 3D view</p>}>
         {view === 'ward' && (
           <div className="ward">
-            <div className="stage"><Ward3D beds={beds} selected={selected} onSelect={setSelected} /></div>
+            <div className="stage">
+              <SceneErrorBoundary fallback="3D ward view unavailable.">
+                <Ward3D beds={beds} selected={selected} onSelect={setSelected} />
+              </SceneErrorBoundary>
+            </div>
             <BedList beds={sorted} profiles={profiles} selected={selected} onSelect={setSelected} demo={demo} />
           </div>
         )}
-        {view === 'device' && <Device3D />}
+        {view === 'device' && (
+          <SceneErrorBoundary fallback="3D device view unavailable.">
+            <Device3D />
+          </SceneErrorBoundary>
+        )}
       </Suspense>
       {view === 'history' && (
         <table className="history">
