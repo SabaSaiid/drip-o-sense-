@@ -77,7 +77,8 @@ void Monitor::sample(float grams, double now_s) {
 void Monitor::tick(double now_s) {
     if (!running_) return;
     if (now_s - last_sample_ > SENSOR_TIMEOUT_S) set(SENSOR_FAULT, true);
-    set(LOW_BATTERY, battery_ < BATTERY_LOW_PCT);
+    // Cell voltage sags during Wi-Fi bursts, so clear only after a real recovery.
+    set(LOW_BATTERY, battery_ < ((reading_.alarms & LOW_BATTERY) ? BATTERY_CLEAR_PCT : BATTERY_LOW_PCT));
 }
 
 void Monitor::set_battery(int percent) { battery_ = percent; }
@@ -142,8 +143,12 @@ void Monitor::second(float grams, double now_s) {
     const bool disturbed = now_s < disturbed_until_;
     set(DISTURBED, disturbed);
     // Empty-bag alarms stay live while disturbed: missing one is worse than a false one.
-    set(NEARLY_EMPTY, reading_.volume_ml <= config_.low_ml);
-    set(CRITICAL_EMPTY, reading_.volume_ml <= CRITICAL_ML);
+    // Hysteresis: without it, sensor noise at the threshold re-raises the alarm and undoes the acknowledgement.
+    const auto empty = [this](uint8_t bit, float limit) {
+        set(bit, reading_.volume_ml <= ((reading_.alarms & bit) ? limit + EMPTY_CLEAR_ML : limit));
+    };
+    empty(NEARLY_EMPTY, config_.low_ml);
+    empty(CRITICAL_EMPTY, CRITICAL_ML);
     if (disturbed) return;
 
     t_[head_] = static_cast<float>(now_s - epoch_);

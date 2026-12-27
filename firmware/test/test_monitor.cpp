@@ -78,6 +78,29 @@ int main() {
     m.tick(0.1);
     CHECK(m.reading().alarms & LOW_BATTERY);
 
+    // Noise around the threshold raises the alarm once, and an acknowledgement holds.
+    m.start({0, 100, 50}, 0);
+    int raised = 0;
+    bool was = false;
+    for (int s = 0; s < 120; ++s) {
+        run(m, s, s + 1, [s](double) { return bag(0, 50 + (s % 2 ? 0.5f : -0.5f), 0); });
+        const bool on = m.reading().alarms & NEARLY_EMPTY;
+        if (on && !was) ++raised, m.acknowledge(s + 1);
+        was = on;
+    }
+    CHECK(raised == 1);
+    CHECK(!(m.reading().alarms & ~(NEARLY_EMPTY | NO_FLOW | DISTURBED)));
+
+    m.start({0, 100, 50}, 0);
+    for (int pct : {14, 16, 19}) {
+        m.set_battery(pct);
+        m.tick(1);
+        CHECK(m.reading().alarms & LOW_BATTERY);
+    }
+    m.set_battery(21);
+    m.tick(1);
+    CHECK(!(m.reading().alarms & LOW_BATTERY));
+
     std::printf(failures ? "%d failure(s)\n" : "all monitor tests passed\n", failures);
     return failures ? 1 : 0;
 }
