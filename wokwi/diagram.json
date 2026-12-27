@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "author": "Drip-Sense",
+  "editor": "wokwi",
+  "parts": [
+    {"type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0},
+    {"type": "wokwi-hx711", "id": "scale", "top": -20, "left": -330, "attrs": {"type": "5kg"}},
+    {"type": "board-ssd1306", "id": "oled", "top": -150, "left": 160},
+    {"type": "wokwi-buzzer", "id": "bz", "top": -20, "left": 200},
+    {"type": "wokwi-led", "id": "ok", "top": 90, "left": 190, "attrs": {"color": "green", "label": "OK"}},
+    {"type": "wokwi-led", "id": "al", "top": 90, "left": 260, "attrs": {"color": "red", "label": "ALARM"}},
+    {"type": "wokwi-resistor", "id": "r1", "top": 165, "left": 180, "attrs": {"value": "330"}},
+    {"type": "wokwi-resistor", "id": "r2", "top": 190, "left": 250, "attrs": {"value": "330"}},
+    {"type": "wokwi-pushbutton", "id": "btn", "top": 230, "left": 180, "attrs": {"color": "blue", "label": "Hold 2 s to start"}},
+    {"type": "wokwi-potentiometer", "id": "batt", "top": 190, "left": -200, "attrs": {"value": "620"}}
+  ],
+  "connections": [
+    ["esp:TX", "$serialMonitor:RX", "", []],
+    ["esp:RX", "$serialMonitor:TX", "", []],
+    ["scale:VCC", "esp:5V", "red", []],
+    ["scale:GND", "esp:GND.1", "black", []],
+    ["scale:DT", "esp:19", "green", []],
+    ["scale:SCK", "esp:18", "blue", []],
+    ["oled:VCC", "esp:3V3", "red", []],
+    ["oled:GND", "esp:GND.2", "black", []],
+    ["oled:SDA", "esp:21", "green", []],
+    ["oled:SCL", "esp:22", "blue", []],
+    ["bz:2", "esp:25", "orange", []],
+    ["bz:1", "esp:GND.2", "black", []],
+    ["esp:26", "r1:1", "green", []],
+    ["r1:2", "ok:A", "green", []],
+    ["ok:C", "esp:GND.3", "black", []],
+    ["esp:27", "r2:1", "red", []],
+    ["r2:2", "al:A", "red", []],
+    ["al:C", "esp:GND.3", "black", []],
+    ["btn:1.l", "esp:33", "purple", []],
+    ["btn:2.l", "esp:GND.1", "black", []],
+    ["batt:VCC", "esp:3V3", "red", []],
+    ["batt:GND", "esp:GND.1", "black", []],
+    ["batt:SIG", "esp:34", "yellow", []]
+  ]
+}

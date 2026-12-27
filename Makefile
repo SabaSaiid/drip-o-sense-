@@ -50,6 +50,9 @@ firmware: params ## Build for ESP32
 qemu: params ## Boot the firmware in Espressif QEMU
 	. $(IDF_PATH)/export.sh && $(PY) sim/qemu_run.py
 
+wokwi: params ## One flash image for the Wokwi simulator (see wokwi/README.md)
+	. $(IDF_PATH)/export.sh && idf.py -C firmware -B build/fw-wokwi -D SDKCONFIG=$(CURDIR)/build/fw-wokwi/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wokwi" build && cd build/fw-wokwi && esptool.py --chip esp32 merge_bin -o drip_sense_wokwi.bin @flash_args && cp drip_sense_wokwi.bin $(CURDIR)/wokwi/
+
 report: ## Write docs/RESULTS.md from results/*.json
 	$(PY) tools/report.py
 
