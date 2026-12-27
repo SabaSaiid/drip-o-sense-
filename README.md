@@ -4,7 +4,7 @@
 
 <br>
 
-[![CI](https://github.com/sinhaaditya5/drip-o-sense-/actions/workflows/ci.yml/badge.svg)](https://github.com/sinhaaditya5/drip-o-sense-/actions/workflows/ci.yml)
+[![CI](https://github.com/SabaSaiid/drip-o-sense-/actions/workflows/ci.yml/badge.svg)](https://github.com/SabaSaiid/drip-o-sense-/actions/workflows/ci.yml)
 ![Status](https://img.shields.io/badge/status-unvalidated%20prototype-b3261e)
 ![ESP-IDF](https://img.shields.io/badge/ESP--IDF-5.5-e7352c)
 ![Node](https://img.shields.io/badge/node-24-339933)
@@ -103,7 +103,7 @@ flowchart LR
 ## Quickstart
 
 ```bash
-git clone https://github.com/sinhaaditya5/drip-o-sense-.git
+git clone https://github.com/SabaSaiid/drip-o-sense-.git
 cd drip-o-sense-
 make install    # Python and Node dependencies (needs uv and Node 24)
 make test       # firmware core, hub, dashboard
