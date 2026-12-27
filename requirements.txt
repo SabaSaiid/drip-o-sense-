@@ -6,3 +6,4 @@ build123d
 gmsh
 paho-mqtt
 pillow
+python-pptx
