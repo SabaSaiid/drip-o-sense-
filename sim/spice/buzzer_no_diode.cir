@@ -1,0 +1,18 @@
+Same driver without the diode
+.model Q2N2222 NPN(IS=1e-14 BF=150 VAF=75 CJE=25p CJC=8p)
+.model D4148 D(IS=2.5n RS=0.6 N=1.75 CJO=4p)
+VCC vcc 0 5
+VGPIO gpio 0 PULSE(0 3.3 1m 1u 1u 5m 10m)
+RB gpio base 1k
+RBUZ vcc x 110
+LBUZ x col 2m
+* no flyback diode
+Q1 col base 0 Q2N2222
+.control
+tran 2u 12m
+meas tran i_on find i(vcc) at=5m
+meas tran vce_sat find v(col) at=5m
+meas tran v_peak max v(col)
+quit
+.endc
+.end
