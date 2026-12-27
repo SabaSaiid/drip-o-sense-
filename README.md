@@ -130,6 +130,17 @@ Rotate the [3D model](hardware/cad/assembly.stl) on GitHub, or see the [hardware
 [Plan](docs/DEVELOPMENT_PLAN.md) · [Business](docs/BUSINESS_MODEL.md) · [Competitors](docs/COMPETITOR_ANALYSIS.md) ·
 [Migration](docs/MIGRATION.md)
 
+## Team
+
+**Team Square** · Team Lead: Saba Saeed
+
+| Name | Email |
+|---|---|
+| Saba Saeed | sabasaid726@gmail.com |
+| Aditya | kraditya9241@gmail.com |
+| Pritam Singh | pritamsingh.unstoppable@gmail.com |
+| Salman Khurshid | salmanksd1@gmail.com |
+
 ## Status
 
 Concept stage. No product code, firmware or built hardware yet. No licence chosen, so all rights are reserved.
