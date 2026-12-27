@@ -58,7 +58,7 @@ All **simulated**. Full tables and method: [docs/RESULTS.md](docs/RESULTS.md).
 | Time to flag a blocked line | about 2 minutes at 100 mL/h, **6 minutes at 20 mL/h** |
 | Firmware in QEMU; devices to broker to hub | pass |
 | Load path at 5 kg | lowest safety factor 4.6 (metal spine) |
-| 3.3 V rail at 3.2 V cell | **drops to 2.9 V**: cut off earlier |
+| 3.3 V rail at 3.2 V cell | drops to 2.9 V; low-battery alarm fires first, at about 3.4 V |
 
 A model that passes its own targets is not proof. The noise and drift values are assumptions until measured.
 
