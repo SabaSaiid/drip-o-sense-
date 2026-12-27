@@ -5,11 +5,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "build:site": "tsc --noEmit && vite build -c vite.site.config.ts"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.36",
     "@astryxdesign/theme-neutral": "^0.7.36",
+    "@fontsource-variable/rubik": "^6.0.0",
     "@lucasmarkes/hairline": "^0.5.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
