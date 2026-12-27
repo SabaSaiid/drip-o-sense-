@@ -1,0 +1,33 @@
+{
+  "simulated": true,
+  "bag_hook": {
+    "material": "stainless 304",
+    "load_N": 49.1,
+    "elements": 1354,
+    "von_mises_p99_MPa": 12.9,
+    "von_mises_max_MPa": 17.9,
+    "deflection_mm": 0.01,
+    "yield_MPa": 215,
+    "safety_factor_p99": 16.7
+  },
+  "load_cell": {
+    "material": "Al 6061",
+    "load_N": 49.1,
+    "elements": 2920,
+    "von_mises_p99_MPa": 22.8,
+    "von_mises_max_MPa": 30.9,
+    "deflection_mm": 0.087,
+    "yield_MPa": 276,
+    "safety_factor_p99": 12.1
+  },
+  "spine": {
+    "material": "stainless 304",
+    "load_N": 49.1,
+    "elements": 4270,
+    "von_mises_p99_MPa": 46.7,
+    "von_mises_max_MPa": 104.1,
+    "deflection_mm": 0.501,
+    "yield_MPa": 215,
+    "safety_factor_p99": 4.6
+  }
+}
