@@ -27,7 +27,7 @@ dashboard/   React app
 hardware/    CAD, schematics, bill of materials
 docs/
 ```
-Only `hardware/` and `docs/` exist today.
+Also `design/` (shared parameters), `sim/`, `blender/` and `tools/`.
 
 ## Deployment
 Hub runs as a system service on the ward network, with no inbound internet. Updates are installed by an engineer.

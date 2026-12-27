@@ -8,9 +8,9 @@
 | Transport | MQTT over TLS, Mosquitto | Small, reconnects, last-will for offline |
 | Hub | Node 24, TypeScript, Fastify, Zod | One process |
 | Database | SQLite | One ward, one file, easy backup |
-| Dashboard | React, Vite, Tailwind, shadcn/ui; updates by server-sent events | Static files served by the hub |
+| Dashboard | React, Vite, Astryx, three.js; updates by server-sent events | Static files served by the hub |
 | Hub hardware | Raspberry Pi or ward PC | Works offline |
-| Tests | Unity or GoogleTest, Vitest, Playwright | |
+| Tests | Plain C++ asserts, Node test runner | No extra dependency |
 
 ## Measurement
 1. Sample the HX711 at 10 samples per second; median filter, then average to 1 Hz.
