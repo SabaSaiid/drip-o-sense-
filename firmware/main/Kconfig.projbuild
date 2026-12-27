@@ -20,7 +20,7 @@ menu "Drip-Sense"
     config DS_MQTT_CA_PEM
         string "Broker CA certificate, PEM with \n for line breaks"
         default ""
-    config DS_COUNTS_PER_GRAM
-        int "HX711 counts per gram (calibrate per unit)"
-        default 420
+    config DS_COUNTS_PER_KG
+        int "HX711 counts per kilogram (calibrate per unit)"
+        default 420000
 endmenu

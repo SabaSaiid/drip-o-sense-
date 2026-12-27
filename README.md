@@ -82,6 +82,20 @@ A model that passes its own targets is not proof. The noise and drift values are
 |:--:|:--:|
 | <img src="docs/assets/turntable.gif" alt="Turntable animation" width="100%"> | <img src="docs/assets/charts/fig_run.png" alt="Simulated volume, rate and flags for one bag" width="100%"> |
 
+## Wokwi simulation
+
+The firmware running on a virtual ESP32 in [Wokwi](https://wokwi.com). Wiring, flash image and steps are in [`wokwi/`](wokwi/README.md).
+
+| Monitoring | No flow |
+|---|---|
+| ![Monitoring](docs/assets/wokwi/monitoring.jpg) | ![No flow](docs/assets/wokwi/no_flow.jpg) |
+
+| Nearly empty | Bag empty |
+|---|---|
+| ![Nearly empty](docs/assets/wokwi/nearly_empty.jpg) | ![Bag empty](docs/assets/wokwi/bag_empty.jpg) |
+
+The load is a manual slider, so these show that the firmware, display and alarms work together. They say nothing about accuracy, and Wokwi's ESP32 simulator is not open source.
+
 ## Architecture
 
 ```mermaid
