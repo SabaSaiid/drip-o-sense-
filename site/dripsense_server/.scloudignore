@@ -1,0 +1,3 @@
+# web/app is git-ignored build output, but it must be uploaded.
+!web/app
+!web/app/**

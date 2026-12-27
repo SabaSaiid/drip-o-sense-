@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 export type NavTab = "ward" | "alarms" | "analytics" | "admin";
-export type ViewMode = "cards" | "table" | "floorplan";
+export type ViewMode = "3d" | "cards" | "table" | "floorplan";
 export type BedFilter = "all" | "attention" | "critical" | "offline" | "empty";
 
 interface UiState {
@@ -30,7 +30,7 @@ export const useUiStore = create<UiState>((set) => ({
   nightMode: storedNight,
   audioMuted: false,
   activeTab: "ward",
-  viewMode: "cards",
+  viewMode: import.meta.env.MODE === "demo" ? "3d" : "cards",
   filter: "all",
   search: "",
   selectedBedId: null,

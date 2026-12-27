@@ -3,14 +3,16 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
-    VitePWA({
+    // The website demo is not an installable app.
+    mode !== "demo" && VitePWA({
       registerType: "autoUpdate",
       workbox: {
-        globPatterns: ["**/*.{js,css,html,woff2,svg,png}"],
+        globPatterns: ["**/*.{js,css,html,woff2,svg,png,glb}"],
+        maximumFileSizeToCacheInBytes: 4_000_000, // the 3D ward model
         runtimeCaching: [],
         navigateFallbackDenylist: [/^\/api\//, /^\/healthz/, /^\/readyz/, /^\/metrics/, /^\/openapi\.json/],
       },
@@ -35,4 +37,4 @@ export default defineConfig({
       "/healthz": `http://127.0.0.1:${process.env.PORT ?? "8080"}`,
     },
   },
-});
+}));

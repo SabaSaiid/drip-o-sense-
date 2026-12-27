@@ -41,6 +41,7 @@ shows it locally, sounds a buzzer, and reports to a screen at the nursing statio
 | [`firmware/`](firmware) | ESP32 application; alarm logic in plain C++ with host tests |
 | [`hub/`](hub) | Ward service: MQTT, SQLite, logins, live events, append-only audit log |
 | [`dashboard/`](dashboard) | 3D web app: live ward, exploded device, bed list, history, demo mode |
+| [`site/`](site/dripsense_server) | Public website on Serverpod: 3D story, explainer video, demo ward |
 | [`hardware/`](hardware) | build123d CAD, STEP, STL, drawing |
 | [`blender/`](blender) | Renders and animation |
 | [`sim/`](sim) | Drip and sensor model, ward, ngspice, CalculiX, QEMU, end to end |

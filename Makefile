@@ -4,7 +4,7 @@ BLENDER ?= blender
 IDF_PATH ?= $(HOME)/esp/esp-idf
 
 .DEFAULT_GOAL := help
-.PHONY: help install params test sims cad renders video dashboard firmware qemu wokwi report deck demo all
+.PHONY: art explainer help site install params test sims cad renders video dashboard firmware qemu wokwi report deck demo all
 
 help: ## Show this help
 	@grep -E '^[a-z]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -28,8 +28,6 @@ test: params ## Firmware core, hub and dashboard tests
 
 cad: ## STEP, STL and drawing (build123d)
 	$(PY) hardware/cad/model.py
-	mkdir -p dashboard/public/models
-	cp hardware/cad/out/parts/*.stl dashboard/public/models/
 
 sims: cad ## Accuracy, ward, end-to-end, circuit (ngspice) and structure (CalculiX)
 	$(PY) sim/accuracy.py
@@ -40,6 +38,7 @@ sims: cad ## Accuracy, ward, end-to-end, circuit (ngspice) and structure (Calcul
 
 renders: cad ## Blender stills, animation frames and GIF
 	"$(BLENDER)" -b --factory-startup -P blender/scene.py -- all
+	"$(BLENDER)" -b --factory-startup -P blender/web.py
 	ffmpeg -v error -y -framerate 18 -i build/frames/%04d.png -vf "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" docs/assets/turntable.gif
 
 dashboard: ## Build the 3D web app
@@ -67,3 +66,21 @@ demo: dashboard ## Serve the web app; open http://localhost:4173/?demo
 	npm exec --prefix dashboard -- vite preview dashboard --port 4173
 
 all: test sims dashboard renders report deck video ## Everything except the ESP32 builds
+
+art: ## Website illustrations and 3D ward pieces (Blender)
+	"$(BLENDER)" -b --factory-startup -P blender/art.py -- final
+	"$(BLENDER)" -b --factory-startup -P blender/ward.py
+	$(PY) tools/art_webp.py
+
+site: ## Build the public website into site/dripsense_server/web/app
+	npm ci
+	npm run build --workspace @drip-sense/contracts
+	npm run build --workspace @drip-sense/sim-core --workspace @drip-sense/ui
+	npm run build:site --prefix dashboard
+	npm run build:demo --workspace @drip-sense/dashboard
+
+explainer: ## Website explainer video (Blender + ffmpeg)
+	rm -rf build/explainer
+	"$(BLENDER)" -b --factory-startup -P blender/explainer.py -- all
+	ffmpeg -v error -y -framerate 12 -i build/explainer/%04d.png -c:v libx264 -crf 24 -pix_fmt yuv420p -movflags +faststart dashboard/public/media/explainer.mp4
+	ffmpeg -v error -y -i build/explainer/0121.png -q:v 4 dashboard/public/media/explainer.jpg
