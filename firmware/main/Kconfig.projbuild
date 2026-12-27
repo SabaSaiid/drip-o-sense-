@@ -1,0 +1,26 @@
+menu "Drip-Sense"
+    config DS_SIM
+        bool "Run a scripted bag instead of real hardware (for QEMU)"
+        default n
+    config DS_SERIAL
+        string "Device serial (also the MQTT user name)"
+        default "DS-0001"
+    config DS_WIFI_SSID
+        string "Ward Wi-Fi name (empty = stay offline)"
+        default ""
+    config DS_WIFI_PASSWORD
+        string "Ward Wi-Fi password"
+        default ""
+    config DS_MQTT_URI
+        string "Broker URI, e.g. mqtts://192.168.1.10:8883"
+        default ""
+    config DS_MQTT_PASSWORD
+        string "MQTT password for this device"
+        default ""
+    config DS_MQTT_CA_PEM
+        string "Broker CA certificate, PEM with \n for line breaks"
+        default ""
+    config DS_COUNTS_PER_GRAM
+        int "HX711 counts per gram (calibrate per unit)"
+        default 420
+endmenu
